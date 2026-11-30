@@ -5,11 +5,15 @@ import {
   buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
   BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
 } from './map.js';
-import { unlockAudio, sfx, playMusic, setMuted, isMuted } from './audio.js';
+import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted } from './audio.js';
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
 const SAVE_KEY = 'driftwood-river-v2';
+const MAX_LIVES = 3;
+const DRINK_MAX = 6;          // energy from the first drink
+const DRINK_STEPS = [6, 4, 2, 1, 0];
+const DRINK_RESET = 40;       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -124,6 +128,9 @@ export class Game {
     this.emptyBushes = {};
     this.day = 1;
     this.energy = 100;
+    this.lives = MAX_LIVES;
+    this.drinkGain = DRINK_MAX;
+    this.lastDrink = -999;
     this.actions = 0;
     this.player = this.makePlayer('world', START.x, START.y);
     this.messages = [];
@@ -143,7 +150,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, bushes: this.emptyBushes, day: this.day, energy: this.energy,
+        inv: this.inv, flags: this.flags, bushes: this.emptyBushes, day: this.day, energy: this.energy, lives: this.lives,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -155,7 +162,8 @@ export class Game {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
       this.inv = d.inv; this.flags = d.flags; this.emptyBushes = d.bushes || {};
-      this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0;
+      this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
+      this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
       this.messages = [];
       this.focus = null;
@@ -172,6 +180,7 @@ export class Game {
     else if (m === 'play') playMusic('explore');
     else if (m === 'rapids') playMusic('rapids');
     else if (m === 'win') { playMusic('title'); }
+    else if (m === 'over') stopMusic();
   }
 
   say(text) {
@@ -193,7 +202,17 @@ export class Game {
 
   collapse() {
     sfx.collapse();
-    this.say('EXHAUSTED, YOU COLLAPSE... YOU WAKE AT CAMP THE NEXT DAY.');
+    this.lives--;
+    this.shake = 0.5;
+    if (this.lives <= 0) {
+      this.player.path = [];
+      this.say('EXHAUSTED AND STARVING, YOU COLLAPSE FOR THE LAST TIME...');
+      this.clearSave();
+      this.setMode('over');
+      return;
+    }
+    this.say('EXHAUSTED, YOU COLLAPSE... YOU WAKE AT CAMP THE NEXT DAY. '
+      + (this.lives === 1 ? 'LAST LIFE - EAT WELL!' : this.lives + ' LIVES LEFT.'));
     this.day++;
     this.energy = 50;
     this.emptyBushes = {};
@@ -395,7 +414,7 @@ export class Game {
           }
           break;
         case 'w': case 's': case 'g':
-          push({ label: 'DRINK', fn: () => { this.actions++; this.feed(3); sfx.splash(); this.say('COLD, CLEAR RIVER WATER.'); } });
+          push({ label: 'DRINK (+' + this.drinkGain + ')', fn: () => this.drink() });
           if (this.count('LINE')) push({ label: 'GO FISHING', fn: work(4, () => {
             sfx.splash();
             if (Math.random() < 0.45) { this.give('RAW FISH'); sfx.pickup(); this.say('A TUG ON THE LINE... YOU LAND A SILVER FISH!'); }
@@ -414,11 +433,26 @@ export class Game {
     return acts;
   }
 
+  drink() {
+    this.actions++;
+    const gain = this.drinkGain;
+    this.feed(gain);
+    this.lastDrink = this.time;
+    const i = DRINK_STEPS.indexOf(gain);
+    this.drinkGain = DRINK_STEPS[Math.min(DRINK_STEPS.length - 1, i + 1)];
+    sfx.splash();
+    if (gain >= 4) this.say('COLD, CLEAR RIVER WATER. REFRESHING!');
+    else if (gain > 0) this.say('YOU SIP A LITTLE MORE. IT HELPS LESS EACH TIME.');
+    else this.say("YOU'VE DRUNK YOUR FILL. WATER WON'T HELP UNTIL LATER - FIND FOOD.");
+    this.save();
+  }
+
   rest() {
     this.actions++;
     this.day++;
     this.energy = 100;
     this.emptyBushes = {};
+    this.drinkGain = DRINK_MAX;
     sfx.rest();
     this.fade = 1.6;
     this.say('YOU SLEEP BY THE FIRE. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
@@ -448,7 +482,7 @@ export class Game {
 
   hint() {
     const f = this.flags, n = (i) => this.count(i);
-    if (this.energy < 30) return 'YOU ARE TIRED. EAT BERRIES OR FISH, OR REST AT A LIT FIRE.';
+    if (this.energy < 30) return 'YOU ARE TIRED. EAT BERRIES OR FISH, OR REST AT A LIT FIRE. WATER ONLY HELPS A LITTLE.';
     if (!f.wreck && !f.raft) return 'SEARCH THE WRECK ON THE BEACH. SOMETHING MAY BE SALVAGEABLE.';
     if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
@@ -574,7 +608,10 @@ export class Game {
     if (this.flash > 0) document.body.style.background = PAL[C.red];
     else if (document.body.style.background !== BORDER) document.body.style.background = BORDER;
 
-    if (this.mode === 'play') this.updatePlayer(dt);
+    if (this.mode === 'play') {
+      if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
+      this.updatePlayer(dt);
+    }
     else if (this.mode === 'rapids') this.updateRapids(dt);
   }
 
@@ -620,6 +657,7 @@ export class Game {
     else if (this.mode === 'play') this.renderPlay();
     else if (this.mode === 'rapids') this.renderRapids();
     else if (this.mode === 'win') this.renderWin();
+    else if (this.mode === 'over') this.renderOver();
 
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
@@ -642,12 +680,12 @@ export class Game {
     if (this.mode === 'play' || this.mode === 'rapids') {
       drawText(b, 'DAY ' + this.day, 4, 1, PAL[C.white], 2);
       if (this.mode === 'play') {
-        drawText(b, '♥', 92, 1, PAL[C.lred], 2);
-        b.fillStyle = PAL[C.dgrey]; b.fillRect(108, 3, 104, 10);
+        for (let i = 0; i < MAX_LIVES; i++) drawText(b, '♥', 80 + i * 12, 1, PAL[i < this.lives ? C.lred : C.dgrey], 2);
+        b.fillStyle = PAL[C.dgrey]; b.fillRect(120, 3, 104, 10);
         const e = this.energy;
         b.fillStyle = PAL[e > 50 ? C.lgreen : e > 25 ? C.yellow : C.lred];
-        if (e > 25 || Math.floor(this.time * 4) % 2) b.fillRect(110, 5, Math.round(e), 6);
-        drawText(b, String(Math.round(e)).padStart(3, ' '), 218, 1, PAL[C.lgrey], 2);
+        if (e > 25 || Math.floor(this.time * 4) % 2) b.fillRect(122, 5, Math.round(e), 6);
+        drawText(b, String(Math.round(e)).padStart(3, ' '), 228, 1, PAL[C.lgrey], 2);
       } else {
         let s = '';
         for (let i = 0; i < 3; i++) s += i < this.r.hp ? '♥' : ' ';
@@ -995,6 +1033,25 @@ export class Game {
       drawText(b, label, x + Math.floor((152 - label.length * 12) / 2), y + Math.floor(h / 2) - 7, PAL[held ? C.blue : C.white], 2);
       this.buttons.push({ label, hold: dir, x, y, w: 152, h, fn: () => {} });
     }
+  }
+
+  // ---------- game over
+  renderOver() {
+    const b = this.b;
+    this.statusBar();
+    b.save();
+    b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
+    this.drawRiverScene({ dist: this.time * 4, x: 160 }, false);
+    b.restore();
+    b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 24, 280, 128);
+    b.fillStyle = PAL[C.red]; b.fillRect(20, VIEW_Y + 24, 280, 2); b.fillRect(20, VIEW_Y + 150, 280, 2);
+    const flash = Math.floor(this.time * 3) % 2 ? C.lred : C.red;
+    drawText(b, 'GAME OVER', 106, VIEW_Y + 36, PAL[flash], 2);
+    drawText(b, 'ALL 3 LIVES LOST', 64, VIEW_Y + 66, PAL[C.white], 2);
+    drawText(b, 'DAYS SURVIVED: ' + this.day, 64, VIEW_Y + 90, PAL[C.white], 2);
+    drawText(b, 'THE RIVER WINS... THIS TIME.', 76, VIEW_Y + 124, PAL[C.lgrey], 1);
+    this.messagePanel();
+    this.drawButtons([{ label: 'TRY AGAIN', fn: () => this.newGame() }, { label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }]);
   }
 
   // ---------- win

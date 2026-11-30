@@ -6,6 +6,8 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 - **Tap the map** to walk, or tap an object (a tree, bush, wreck or cave) to walk up to it.
 - **The buttons under the map change with where you're standing.** They're your actions.
 - Watch your energy. Eat berries or cooked fish, and rest at a lit fire to start a new day.
+- You have **3 lives**. Run out of energy and you collapse, losing a life; lose all 3 and it's game over.
+- River water helps less each time you drink (+6, +4, +2, +1, then nothing) and recovers after about 40 seconds or a night's rest.
 - Stuck? Tap **HINT**.
 - In the rapids, hold **LEFT/RIGHT** or drag on the river to steer.
 
