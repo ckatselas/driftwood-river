@@ -17,7 +17,10 @@ const DRINK_RESET = 40;
 const DROWN_CHANCE = 0.3;
 const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
 const TIRED_WARN = 32;        // warn the player when energy drops below this
-const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE THE LOGS', 'LAY 2 LOGS ACROSS', 'CARVE A PADDLE', 'REPAIR RAFT'];     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT'];
+const RAFT_LOGS = 6;
+// how heavy each item is to carry (logs dominate)
+const WEIGHT = { LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -128,8 +131,8 @@ export class Game {
   newGame() {
     this.world = buildWorld();
     this.inv = {};
-    this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0 };
-    this.raft = { logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 };
+    this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0, crossingLogs: 0 };
+    this.raft = { logCount: 0, logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 };
     this.emptyBushes = {};
     this.day = 1;
     this.energy = 100;   // HEALTH: restored by food (and a little water)
@@ -168,7 +171,9 @@ export class Game {
     try {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
-      this.inv = d.inv; this.flags = d.flags; this.raft = Object.assign({ logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 }, d.raft || {}); this.emptyBushes = d.bushes || {};
+      this.inv = d.inv; this.flags = d.flags; this.raft = Object.assign({ logCount: 0, logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 }, d.raft || {});
+      if (this.raft.logs) this.raft.logCount = RAFT_LOGS;
+      this.flags.crossingLogs = this.flags.crossingLogs ?? (this.flags.crossing ? 2 : 0); this.emptyBushes = d.bushes || {};
       this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
@@ -217,6 +222,8 @@ export class Game {
       this.say('YOU ARE GROWING WEARY. SOON YOU WILL BE TOO TIRED TO CHOP OR FISH.');
     }
   }
+  load() { let w = 0; for (const k in this.inv) w += (WEIGHT[k] || 0) * this.inv[k]; return w; }
+  loadFactor() { return 1 + this.load() * 0.25; }
   rested(n) { this.stamina = clamp(this.stamina + n, 0, 100); }
   tooTired() { return this.stamina < TIRED_LIMIT; }
   feed(n) { this.energy = clamp(this.energy + n, 0, 100); }
@@ -352,7 +359,7 @@ export class Game {
     const push = (a) => { if (!labels.has(a.label)) { labels.add(a.label); acts.push(a); } };
     const p = this.player;
     if (p.path.length) return [{ label: 'STOP', fn: () => { p.path = []; } }];
-    const work = (cost, fn) => () => { this.actions++; fn(); this.tire(cost); this.save(); };
+    const work = (cost, fn) => () => { this.actions++; fn(); this.tire(cost * (1 + this.load() * 0.06)); this.save(); };
     const hatchet = this.count('HATCHET') > 0;
 
     for (const { x, y, t } of this.neighbourhood()) {
@@ -423,11 +430,14 @@ export class Game {
         case 'L': {
           const raft = this.raft;
           if (!raft.logs) {
-            push({ label: 'PLACE THE LOGS', enabled: this.count('LOG') >= 6,
-              why: 'A RAFT NEEDS 6 LOGS. YOU HAVE ' + this.count('LOG') + '.',
-              fn: work(10, () => {
-                this.give('LOG', -6); raft.logs = true; raft.vines = 0; raft.warned = false; sfx.build(); this.shake = 0.3;
-                this.say('YOU ROLL SIX LOGS SIDE BY SIDE AT THE WATER\'S EDGE. THEY STILL NEED LASHING TOGETHER.');
+            push({ label: 'PLACE A LOG (' + raft.logCount + '/' + RAFT_LOGS + ')', enabled: this.count('LOG') > 0,
+              why: 'YOU HAVE NO LOGS. THE RAFT NEEDS ' + (RAFT_LOGS - raft.logCount) + ' MORE.',
+              fn: work(3, () => {
+                this.give('LOG', -1); raft.logCount++; sfx.build();
+                if (raft.logCount >= RAFT_LOGS) {
+                  raft.logs = true; raft.vines = 0; raft.warned = false; this.shake = 0.3;
+                  this.say('THE SIXTH LOG ROLLS INTO PLACE. THE RAFT IS LAID OUT - NOW LASH IT WITH VINES.');
+                } else this.say('YOU ROLL A LOG INTO PLACE. ' + raft.logCount + ' OF ' + RAFT_LOGS + ' DONE.');
               }) });
           } else {
             if (raft.vines < 2) push({ label: raft.vines ? 'LASH ON ANOTHER VINE' : 'LASH ON A VINE', enabled: this.count('VINES') > 0,
@@ -460,6 +470,15 @@ export class Game {
           break;
         }
         case '_':
+          if (this.flags.crossingLogs < 2) {
+            push({ label: 'LAY ANOTHER LOG (1/2)', enabled: this.count('LOG') > 0, why: 'YOU NEED ONE MORE LOG TO REACH THE FAR BANK.',
+              fn: work(4, () => {
+                this.world[CROSSING_ROW][CROSSING_X1] = '_'; this.give('LOG', -1); this.flags.crossingLogs = 2; this.flags.crossing = 1;
+                sfx.splash(); this.shake = 0.2;
+                this.say('A SECOND LOG REACHES THE FAR BANK, BUT THEY ROLL AND WOBBLE. THEY NEED TYING TOGETHER.');
+              }) });
+            break;
+          }
           push({ label: 'TIE THE LOGS WITH ROPE', enabled: this.count('ROPE') > 0, why: 'THE LOGS ROLL UNDERFOOT. YOU NEED SOMETHING TO TIE THEM.',
             fn: work(6, () => {
               for (let i = CROSSING_X0; i <= CROSSING_X1; i++) this.world[CROSSING_ROW][i] = '=';
@@ -468,12 +487,12 @@ export class Game {
             }) });
           break;
         case 'w': case 's': case 'g':
-          if (y === CROSSING_ROW && x === CROSSING_X0 && !this.flags.crossing) {
-            push({ label: 'LAY 2 LOGS ACROSS', enabled: this.count('LOG') >= 2, why: 'YOU NEED 2 LOGS TO SPAN THE CHANNEL. THE ISLAND HAS A COUPLE OF TREES.',
-              fn: work(8, () => {
-                for (let i = CROSSING_X0; i <= CROSSING_X1; i++) this.world[CROSSING_ROW][i] = '_';
-                this.give('LOG', -2); this.flags.crossing = 1; sfx.splash(); this.shake = 0.3;
-                this.say('SPLASH! TWO LOGS SPAN THE CHANNEL, BUT THEY ROLL AND WOBBLE. THEY NEED TYING TOGETHER.');
+          if (y === CROSSING_ROW && x === CROSSING_X0 && !this.flags.crossingLogs) {
+            push({ label: 'LAY A LOG (0/2)', enabled: this.count('LOG') > 0, why: 'YOU NEED LOGS TO SPAN THE CHANNEL. THE ISLAND HAS A COUPLE OF TREES.',
+              fn: work(4, () => {
+                this.world[CROSSING_ROW][CROSSING_X0] = '_'; this.give('LOG', -1); this.flags.crossingLogs = 1;
+                sfx.splash(); this.shake = 0.2;
+                this.say('SPLASH! THE FIRST LOG REACHES HALFWAY ACROSS. ONE MORE WILL SPAN THE CHANNEL.');
               }) });
           }
           push({ label: 'DRINK (+' + this.drinkGain + ')', fn: () => this.drink() });
@@ -516,13 +535,17 @@ export class Game {
   rest() {
     this.actions++;
     this.day++;
-    this.stamina = 100;
+    // a hungry body doesn't sleep well: below half health, energy only partly returns
+    const hungry = this.energy < 50;
+    this.stamina = hungry ? Math.round(clamp(40 + this.energy * 1.2, 40, 100)) : 100;
     this.tiredWarned = false;
     this.emptyBushes = {};
     this.drinkGain = DRINK_MAX;
     sfx.rest();
     this.fade = 1.6;
-    this.say('YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
+    this.say(hungry
+      ? 'HUNGER KEEPS YOU TOSSING ALL NIGHT. YOU WAKE ONLY PARTLY RESTED. EAT BEFORE YOU SLEEP! DAY ' + this.day + '.'
+      : 'YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
     this.save();
   }
 
@@ -556,11 +579,11 @@ export class Game {
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
     if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. THE DEAD TREE LEANING OVER THE WATER COULD BE FELLED ONTO THE ISLAND...';
     if (!f.wreck) return 'YOUR OLD RAFT WASHED UP ON THE ISLAND. SEARCH THE WRECK - SOMETHING MAY BE SALVAGEABLE.';
-    if (f.crossing === 0 && n('LOG') < 2) return 'THE ISLAND HAS BERRIES AND TWO TREES. CHOP THEM FOR LOGS TO BRIDGE THE EAST CHANNEL.';
-    if (f.crossing === 0) return 'STAND ON THE ISLAND\'S EAST EDGE AND LAY 2 LOGS ACROSS THE CHANNEL.';
+    if (f.crossing === 0 && n('LOG') < 2 - (f.crossingLogs || 0)) return 'THE ISLAND HAS BERRIES AND TWO TREES. CHOP THEM FOR LOGS TO BRIDGE THE EAST CHANNEL.';
+    if (f.crossing === 0) return 'STAND ON THE ISLAND\'S EAST EDGE AND LAY LOGS ACROSS THE CHANNEL, ONE AT A TIME.';
     if (f.crossing === 1) return 'THE LOGS ROLL UNDERFOOT. TIE THEM TOGETHER WITH THE ROPE FROM THE WRECK ON THE ISLAND.';
-    if (!raft.logs && n('LOG') < 6) return 'CHOP 6 LOGS ON THE EAST BANK, PLUS 1 FOR A PADDLE, AND CUT 2 VINES.';
-    if (!raft.logs) return 'PLACE THE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE.';
+    if (!raft.logs && raft.logCount === 0 && n('LOG') === 0) return 'CHOP 6 LOGS ON THE EAST BANK, PLUS 1 FOR A PADDLE, AND CUT 2 VINES. LOGS ARE HEAVY - CARRY A FEW AT A TIME.';
+    if (!raft.logs) return 'PLACE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE. ' + raft.logCount + ' OF ' + RAFT_LOGS + ' DONE.';
     if (raft.vines < 2) return 'LASH THE RAFT WITH 2 VINES. ONE VINE IS RISKY, NONE IS FOOLHARDY.';
     if (raft.damaged) return 'THE RAFT NEEDS ' + raft.repairLogs + ' LOG(S) TO REPAIR. TIMBER IS RUNNING OUT - CHOOSE YOUR RUNS CAREFULLY.';
     if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG. WITHOUT ONE YOU CANNOT STEER IN THE RAPIDS.';
@@ -774,7 +797,7 @@ export class Game {
       p.walkT += dt;
       if (t >= 1) {
         p.stepFrom = null;
-        this.tire(0.2);
+        this.tire(0.2 * this.loadFactor());
         if (this.mode !== 'play' || p !== this.player) return;
         if (!p.path.length) this.save();
       }
@@ -867,8 +890,11 @@ export class Game {
     const b = this.b;
     const items = Object.keys(this.inv).filter(k => this.inv[k] > 0).map(k => (this.inv[k] > 1 ? k + 'x' + this.inv[k] : k));
     const text = items.length ? items.join(', ') : 'NOTHING';
-    const lines = wrap('BAG: ' + text, COLS2).slice(0, 2);
-    lines.forEach((l, i) => drawText(b, l, 4, this.INV_Y + i * 16, PAL[C.lgrey], 2));
+    const load = this.load();
+    const label = load >= 6 ? 'VERY HEAVY: ' : load >= 3 ? 'HEAVY: ' : 'BAG: ';
+    const col = load >= 6 ? C.lred : load >= 3 ? C.yellow : C.lgrey;
+    const lines = wrap(label + text, COLS2).slice(0, 2);
+    lines.forEach((l, i) => drawText(b, l, 4, this.INV_Y + i * 16, PAL[col], 2));
   }
 
   drawButtons(list) {
@@ -1048,7 +1074,18 @@ export class Game {
       case 'r': G('cavefloor'); S('rock'); break;
       case 'W': G('sand'); S('wreck'); break;
       case 'F': G('grass'); S(this.flags.fire ? (Math.floor(this.time * 6) % 2 ? 'flame1' : 'flame2') : 'firepit'); break;
-      case 'L': G('sand'); if (this.raft.logs) S(['raft', 'raft1', 'raft2'][this.raft.vines]); S('stake'); break;
+      case 'L': {
+        G('sand');
+        const raft = this.raft;
+        if (raft.logs) S(['raft', 'raft1', 'raft2'][raft.vines]);
+        else if (raft.logCount) {
+          // logs laid side by side, left to right
+          const wpx = Math.round(16 * raft.logCount / RAFT_LOGS);
+          b.drawImage(sprite('raft'), 0, 0, wpx, 16, x, y, wpx, 16);
+        }
+        S('stake');
+        break;
+      }
       case '_': G('w'); S('looselogs'); break;
       case 'H': G('cavefloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
       default: G('grass');
