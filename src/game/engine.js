@@ -533,7 +533,8 @@ export class Game {
     if (this.inCave()) push({ label: 'LEAVE THE CAVE', fn: () => this.leaveCave() });
     if (this.count('COOKED FISH')) push({ label: 'EAT COOKED FISH', fn: () => { this.actions++; this.give('COOKED FISH', -1); this.feed(40); sfx.eat(); this.say('A HOT MEAL! YOUR ENERGY SOARS.'); this.save(); } });
     if (this.count('RAW FISH') && !labels.has('COOK FISH')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
-    if (hatchet && this.count('LOG') && !this.count('PADDLE')) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
+    // only on the east bank: carving one of the island's two logs would strand you
+    if (hatchet && this.count('LOG') && !this.count('PADDLE') && this.player.x >= 14) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
     push({ label: 'HINT', fn: () => this.say(this.hint()) });
     if (this.tooTired()) for (const a of acts) {
       if (HEAVY.some(h => a.label.startsWith(h))) { a.enabled = false; a.why = 'TOO TIRED FOR HEAVY WORK. SLEEP AT THE FIRE FIRST.'; }
@@ -617,7 +618,7 @@ export class Game {
     if (!raft.logs) return 'PLACE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE. ' + raft.logCount + ' OF ' + RAFT_LOGS + ' DONE.';
     if (raft.vines < 2) return 'LASH THE RAFT WITH 2 VINES. ONE VINE IS RISKY, NONE IS FOOLHARDY.';
     if (raft.damaged) return 'THE RAFT NEEDS ' + raft.repairLogs + ' LOG(S) TO REPAIR. TIMBER IS RUNNING OUT - CHOOSE YOUR RUNS CAREFULLY.';
-    if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG. WITHOUT ONE YOU CANNOT STEER IN THE RAPIDS.';
+    if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG ON THE EAST BANK. WITHOUT ONE YOU CANNOT STEER IN THE RAPIDS.';
     return 'EVERYTHING IS READY. LAUNCH THE RAFT FROM THE EAST SHORE!';
   }
 
