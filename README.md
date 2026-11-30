@@ -10,6 +10,7 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 - Berries only grow on the island in the middle of the river. Fell the dead tree to reach it, then build your own crossing to the east bank: lay 2 logs, then tie them with rope.
 - Build the raft in stages at the red-flagged stake: place 6 logs, then lash on vines. With no vines the raft has a single heart and always falls apart; with one vine it has a single heart and a 50% chance of drifting apart. Two vines make it sturdy.
 - You can launch without a paddle, but you won't be able to steer.
+- A failed run usually costs a day, but there's a 30% chance you nearly drown and lose a life instead.
 - Every failed run damages the raft, and repairing it takes 1-2 logs. Trees don't grow back: if there isn't enough timber left for a repair, it's game over.
 - River water helps less each time you drink (+6, +4, +2, +1, then nothing) and recovers after about 40 seconds or a night's rest.
 - Stuck? Tap **HINT**.

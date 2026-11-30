@@ -13,7 +13,8 @@ const SAVE_KEY = 'driftwood-river-v4';
 const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
-const DRINK_RESET = 40;       // seconds of play before water satisfies again
+const DRINK_RESET = 40;
+const DROWN_CHANCE = 0.3;     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -644,17 +645,32 @@ export class Game {
     const raft = this.raft;
     raft.damaged = true;
     raft.repairLogs = 1 + Math.floor(Math.random() * 2); // 1-2 logs
-    this.day++;
-    this.energy = 60;
     this.player = this.makePlayer('world', LAUNCH_SHORE.x, LAUNCH_SHORE.y);
     this.setMode('play');
+    // the river may pull you under: that costs a life rather than a day
+    if (Math.random() < DROWN_CHANCE) {
+      this.lives--;
+      sfx.collapse();
+      this.shake = 0.5;
+      if (this.lives <= 0) {
+        this.say('THE CURRENT DRAGS YOU UNDER... YOU NEVER SURFACE.');
+        this.gameOver('DROWNED');
+        return;
+      }
+      this.energy = 40;
+      this.say('THE CURRENT DRAGS YOU UNDER! YOU NEARLY DROWN BEFORE WASHING ASHORE. '
+        + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
+    } else {
+      this.day++;
+      this.energy = 60;
+    }
     const timber = this.count('LOG') + this.choppableTrees();
     if (timber < raft.repairLogs) {
       this.say('YOU DRAG THE WRECKAGE ASHORE... BUT THERE IS NO TIMBER LEFT TO MEND IT.');
       this.gameOver('NO TIMBER LEFT');
       return;
     }
-    this.say('YOU DRAG YOURSELF AND THE BATTERED RAFT ASHORE. IT NEEDS ' + raft.repairLogs
+    this.say('THE BATTERED RAFT IS ASHORE. IT NEEDS ' + raft.repairLogs
       + (raft.repairLogs === 1 ? ' NEW LOG' : ' NEW LOGS') + ' BEFORE IT WILL FLOAT AGAIN. ' + timber + ' LEFT ON THE ISLAND AND BANK.');
     this.save();
   }
