@@ -2,14 +2,14 @@ import { PAL, C } from './palette.js';
 import { drawText, wrap, CHAR_W } from './font.js';
 import { initArt, sprite, groundTile, hash, TILE } from './art.js';
 import {
-  buildWorld, CAVE, SW, SH, START, FIRE, CAVE_MOUTH, CAVE_ENTRY, DEAD_TREE,
-  BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, walkable, NAMES,
+  buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
+  BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
 } from './map.js';
 import { unlockAudio, sfx, playMusic, setMuted, isMuted } from './audio.js';
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
-const SAVE_KEY = 'driftwood-river-v1';
+const SAVE_KEY = 'driftwood-river-v2';
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -119,7 +119,6 @@ export class Game {
   // ---------------------------------------------------------------- state
   newGame() {
     this.world = buildWorld();
-    this.cave = CAVE.map(r => r.split(''));
     this.inv = {};
     this.flags = { wreck: false, fire: false, chest: false, bridge: false, raft: false };
     this.emptyBushes = {};
@@ -143,7 +142,7 @@ export class Game {
   save() {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        world: this.world.map(r => r.join('')), cave: this.cave.map(r => r.join('')),
+        world: this.world.map(r => r.join('')),
         inv: this.inv, flags: this.flags, bushes: this.emptyBushes, day: this.day, energy: this.energy,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
@@ -155,7 +154,6 @@ export class Game {
     try {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
-      this.cave = d.cave.map(r => r.split(''));
       this.inv = d.inv; this.flags = d.flags; this.emptyBushes = d.bushes || {};
       this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
@@ -181,7 +179,9 @@ export class Game {
     while (this.messages.length > 12) this.messages.shift();
   }
 
-  grid() { return this.player.map === 'cave' ? this.cave : this.world; }
+  grid() { return this.world; }
+  isWalk(t) { return walkable(t) || (t === 'c' && this.count('TORCH') > 0); }
+  inCave() { const t = this.tileAt(this.player.x, this.player.y); return t === 'k' || t === 'c'; }
   tileAt(x, y, g = this.grid()) { return (y >= 0 && y < g.length && x >= 0 && x < g[0].length) ? g[y][x] : null; }
   count(item) { return this.inv[item] || 0; }
   give(item, n = 1) { this.inv[item] = this.count(item) + n; if (this.inv[item] <= 0) delete this.inv[item]; }
@@ -224,19 +224,12 @@ export class Game {
 
   tapView(vx, vy) {
     const p = this.player;
-    const g = this.grid();
-    const { sx, sy } = this.screenOf();
-    let tx = sx * SW + Math.floor(vx / TILE), ty = sy * SH + Math.floor(vy / TILE);
+    const tx = Math.floor(vx / TILE), ty = Math.floor(vy / TILE);
     const t = this.tileAt(tx, ty);
     if (t === null) return;
+    if (CAVE_TILES.has(t) && !this.count('TORCH')) { sfx.error(); this.say("IT'S PITCH BLACK IN THERE."); return; }
 
-    if (walkable(t)) {
-      // tapping an edge tile continues into the neighbouring screen
-      const lx = tx - sx * SW, ly = ty - sy * SH;
-      const ext = [[lx === 0, -1, 0], [lx === SW - 1, 1, 0], [ly === 0, 0, -1], [ly === SH - 1, 0, 1]];
-      for (const [cond, dx, dy] of ext) {
-        if (cond && walkable(this.tileAt(tx + dx, ty + dy) || 'C')) { tx += dx; ty += dy; break; }
-      }
+    if (this.isWalk(t)) {
       this.focus = null;
       const path = this.findPath(p.x, p.y, (x, y) => x === tx && y === ty);
       if (path) { p.path = path; sfx.blip(); } else { sfx.error(); this.say("YOU CAN'T GET THERE FROM HERE."); }
@@ -278,7 +271,7 @@ export class Game {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= Wd || ny >= H) continue;
         const k = key(nx, ny);
-        if (prev.has(k) || !walkable(g[ny][nx])) continue;
+        if (prev.has(k) || !this.isWalk(g[ny][nx])) continue;
         prev.set(k, [x, y]);
         if (isGoal(nx, ny)) {
           const path = [[nx, ny]];
@@ -292,12 +285,7 @@ export class Game {
     return null;
   }
 
-  screenOf() {
-    const p = this.player;
-    if (p.map === 'cave') return { sx: 0, sy: 0 };
-    const cx = (p.px + TILE / 2) / TILE, cy = (p.py + TILE / 2) / TILE;
-    return { sx: clamp(Math.floor(cx / SW), 0, 2), sy: clamp(Math.floor(cy / SH), 0, 1) };
-  }
+  screenOf() { return { sx: 0, sy: 0 }; } // the whole world is one screen
 
   // ---------------------------------------------------------------- context actions
   neighbourhood() {
@@ -365,15 +353,12 @@ export class Game {
           }
           break;
         case 'c':
-          push({ label: 'ENTER THE CAVE', enabled: this.count('TORCH') > 0, why: "IT'S PITCH BLACK INSIDE. YOU NEED SOME LIGHT.",
-            fn: () => { this.player = this.makePlayer('cave', CAVE_ENTRY.x, CAVE_ENTRY.y); this.player.dir = 'up'; this.focus = null; sfx.step(); this.say('YOUR TORCH FLICKERS ON THE DRIPPING WALLS.'); } });
-          break;
-        case 'x':
-          push({ label: 'LEAVE THE CAVE', fn: () => this.leaveCave() });
+          if (!this.inCave()) push({ label: 'ENTER THE CAVE', enabled: this.count('TORCH') > 0, why: "IT'S PITCH BLACK INSIDE. YOU NEED SOME LIGHT.",
+            fn: () => { this.walkTo(CAVE_INSIDE.x, CAVE_INSIDE.y); this.say('YOUR TORCH FLICKERS ON THE DRIPPING WALLS.'); } });
           break;
         case 'H':
           if (!this.flags.chest) push({ label: 'OPEN THE OLD CHEST', fn: work(2, () => {
-            this.flags.chest = true; this.cave[y][x] = 'H'; this.give('HATCHET'); this.give('LINE'); sfx.pickup();
+            this.flags.chest = true; this.give('HATCHET'); this.give('LINE'); sfx.pickup();
             this.say('INSIDE: A RUSTY HATCHET AND A FISHING LINE! SOMEONE WAS STRANDED HERE BEFORE YOU.');
           }) });
           break;
@@ -421,6 +406,7 @@ export class Game {
       }
     }
 
+    if (this.inCave()) push({ label: 'LEAVE THE CAVE', fn: () => this.leaveCave() });
     if (this.count('COOKED FISH')) push({ label: 'EAT COOKED FISH', fn: () => { this.actions++; this.give('COOKED FISH', -1); this.feed(40); sfx.eat(); this.say('A HOT MEAL! YOUR ENERGY SOARS.'); this.save(); } });
     if (this.count('RAW FISH') && !labels.has('COOK FISH')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
     if (hatchet && this.count('LOG') && !this.count('PADDLE')) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
@@ -439,12 +425,15 @@ export class Game {
     this.save();
   }
 
-  leaveCave() {
-    this.player = this.makePlayer('world', CAVE_MOUTH.x, CAVE_MOUTH.y + 1);
+  walkTo(x, y) {
     this.focus = null;
-    sfx.step();
-    this.say('YOU STEP BACK INTO THE DAYLIGHT.');
-    this.save();
+    const path = this.findPath(this.player.x, this.player.y, (px, py) => px === x && py === y);
+    if (path) this.player.path = path;
+  }
+
+  leaveCave() {
+    this.walkTo(CAVE_OUTSIDE.x, CAVE_OUTSIDE.y);
+    this.say('YOU HEAD BACK OUT INTO THE DAYLIGHT.');
   }
 
   fellDeadTree() {
@@ -464,8 +453,8 @@ export class Game {
     if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
-    if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. A DEAD TREE LEANS OVER THE NARROW GORGE TO THE NORTH-EAST...';
-    if (!f.raft && (n('LOG') < 6 || n('VINES') < 2)) return 'CHOP 6 LOGS AND CUT 2 VINES IN THE EASTERN FOREST. ONE MORE LOG MAKES A PADDLE.';
+    if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. A DEAD TREE LEANS OVER THE NARROW GORGE TO THE NORTH...';
+    if (!f.raft && (n('LOG') < 6 || n('VINES') < 2)) return 'CHOP 6 LOGS AND CUT 2 VINES IN THE FOREST ACROSS THE RIVER. ONE MORE LOG MAKES A PADDLE.';
     if (!f.raft) return 'TAKE EVERYTHING TO THE RED-FLAGGED STAKE ON THE EAST SHORE AND BUILD YOUR RAFT.';
     if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG, THEN LAUNCH.';
     return 'EVERYTHING IS READY. LAUNCH THE RAFT FROM THE EAST SHORE!';
@@ -554,7 +543,7 @@ export class Game {
   wreckRaft() {
     this.day++;
     this.energy = 60;
-    this.player = this.makePlayer('world', 38, 15);
+    this.player = this.makePlayer('world', LAUNCH_SHORE.x, LAUNCH_SHORE.y);
     this.say('YOU DRAG YOURSELF ASHORE AT THE LAUNCH SITE AND SALVAGE THE RAFT BY NIGHTFALL. TRY AGAIN!');
     this.setMode('play');
     this.save();
@@ -603,12 +592,12 @@ export class Game {
         p.stepFrom = null;
         this.tire(0.2);
         if (this.mode !== 'play' || p !== this.player) return;
-        if (p.map === 'cave' && this.tileAt(p.x, p.y) === 'x' && !p.path.length) { this.leaveCave(); return; }
+        if (!p.path.length) this.save();
       }
     }
     if (!p.stepFrom && p.path.length) {
       const [nx, ny] = p.path.shift();
-      if (!walkable(this.tileAt(nx, ny))) { p.path = []; return; }
+      if (!this.isWalk(this.tileAt(nx, ny))) { p.path = []; return; }
       p.stepFrom = [p.x, p.y];
       p.stepT = 0;
       p.dir = nx > p.x ? 'right' : nx < p.x ? 'left' : ny > p.y ? 'down' : 'up';
@@ -810,7 +799,7 @@ export class Game {
     if (p.dir === 'left') name += 'L';
     b.drawImage(sprite(name), Math.round(p.px - ox0 * TILE) + 4, Math.round(p.py - oy0 * TILE) - 1);
 
-    if (p.map === 'cave') this.caveDarkness(p.px - ox0 * TILE + 8, p.py - oy0 * TILE + 8);
+    this.caveDarkness(p.px + 8, p.py + 8);
     b.restore();
 
     // dawn fade after resting
@@ -820,7 +809,7 @@ export class Game {
       b.globalAlpha = 1;
     }
     // location caption
-    const where = this.placeName(sx, sy);
+    const where = this.placeName();
     b.fillStyle = PAL[C.black]; b.fillRect(0, VIEW_Y + VIEW_H - 9, where.length * CHAR_W + 6, 9);
     drawText(b, where, 3, VIEW_Y + VIEW_H - 8, PAL[C.yellow], 1);
 
@@ -829,9 +818,13 @@ export class Game {
     this.drawButtons(this.contextActions());
   }
 
-  placeName(sx, sy) {
-    if (this.player.map === 'cave') return 'THE CAVE';
-    return [['NORTHERN CLIFFS', 'THE GORGE', 'EASTERN FOREST'], ['WRECK BEACH', 'THE WIDE RIVER', 'SOUTHERN WOODS']][sy][sx];
+  placeName() {
+    const p = this.player;
+    if (this.inCave()) return 'THE CAVE';
+    if (this.tileAt(p.x, p.y) === '=') return 'THE GORGE';
+    if (p.x <= 8) return 'WEST BANK';
+    if (p.x >= 12) return 'EAST BANK';
+    return 'THE RIVER';
   }
 
   drawTile(t, wx, wy, x, y, wf) {
@@ -854,7 +847,6 @@ export class Game {
       }
       case 'K': G('cavewall'); break;
       case 'k': G('cavefloor'); break;
-      case 'x': G('cavefloor'); b.fillStyle = PAL[C.lgrey]; b.fillRect(x + 2, y + 10, 12, 6); b.fillStyle = PAL[C.white]; b.fillRect(x + 4, y + 13, 8, 3); break;
       case '=': G('bridge'); break;
       case 'u': G('grass'); S('stump'); break;
       case 'T': G('grass'); S('tree'); break;
@@ -872,27 +864,22 @@ export class Game {
   }
 
   caveDarkness(cx, cy) {
+    // the cave tunnel stays black until your torch is close enough to light it
     const b = this.b;
+    const torch = this.count('TORCH') > 0;
     const flick = Math.sin(this.time * 13) * 2 + Math.sin(this.time * 7.3) * 2;
-    const r1 = 40 + flick, r2 = 62 + flick;
+    const r1 = 22 + flick, r2 = 38 + flick;
     b.fillStyle = PAL[C.black];
-    for (let y = 0; y < VIEW_H; y += 2) {
-      for (let x = 0; x < W; x += 2) {
-        const d = Math.hypot(x + 1 - cx, y + 1 - cy);
-        if (d < r1) continue;
-        if (d < r2) {
-          const level = (d - r1) / (r2 - r1); // 0..1
-          const dither = ((x >> 1) + (y >> 1)) % 2 === 0 ? 0.33 : 0.66;
-          if (level < dither) continue;
+    for (let ty = 0; ty < SH; ty++) for (let tx = 0; tx < SW; tx++) {
+      if (!CAVE_TILES.has(this.world[ty][tx])) continue;
+      for (let y = ty * TILE; y < ty * TILE + TILE; y += 2) for (let x = tx * TILE; x < tx * TILE + TILE; x += 2) {
+        if (torch) {
+          const d = Math.hypot(x + 1 - cx, y + 1 - cy);
+          if (d < r1) continue;
+          if (d < r2 && (d - r1) / (r2 - r1) < (((x >> 1) + (y >> 1)) % 2 === 0 ? 0.33 : 0.66)) continue;
         }
         b.fillRect(x, y, 2, 2);
       }
-    }
-    // a couple of bats flitting in the gloom
-    for (let i = 0; i < 2; i++) {
-      const bx = 160 + Math.sin(this.time * (0.7 + i * 0.4) + i * 2) * 120;
-      const by = 40 + Math.sin(this.time * (1.3 + i * 0.3) + i) * 26;
-      if (Math.hypot(bx - cx, by - cy) < r2 + 20) b.drawImage(sprite(Math.floor(this.time * 8 + i) % 2 ? 'bat1' : 'bat2'), Math.round(bx), Math.round(by));
     }
   }
 
