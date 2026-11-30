@@ -1,0 +1,26 @@
+# Driftwood River
+
+A C64-style castaway adventure for iPhone, built with React and Vite. It was inspired by the 1984 Jacaranda title *Raft-Away River*. All graphics, music and sound effects are new, drawn and composed in the C64's 16-colour palette and SID-like voices.
+
+## How to play
+- **Tap the map** to walk, or tap an object (a tree, bush, wreck or cave) to walk up to it.
+- **The buttons under the map change with where you're standing.** They're your actions.
+- Watch your energy. Eat berries or cooked fish, and rest at a lit fire to start a new day.
+- Stuck? Tap **HINT**.
+- In the rapids, hold **LEFT/RIGHT** or drag on the river to steer.
+
+Progress saves automatically in the browser.
+
+## Run locally
+```
+npm install
+npm run dev
+```
+
+## Deploy to GitHub Pages
+1. Push this folder to a GitHub repo on the `main` branch.
+2. In the repo, go to **Settings → Pages → Source** and choose **GitHub Actions**.
+3. The included workflow builds and publishes it to `https://<user>.github.io/<repo>/`.
+
+Tip: on iPhone, use Share → **Add to Home Screen** to run it full-screen.
+`npm run build:single` makes a single self-contained `index.html` in `dist-single/`.
