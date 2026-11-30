@@ -102,6 +102,10 @@ const ART = {
     '........', '...99...', '..9999..', '..9aa9..', '..aaaa..', '..2222.c', '..2222c.', '..666c..',
     '98989898', '88888888', '97979797', '89898989', '88888888', '97979797', '98989898', '........',
   ],
+  looselogs: [
+    '........', '........', '........', '.999999.', '98888889', '97888789', '.999999.', '........',
+    '........', '..999999', '.9888888', '.9878887', '..999999', '........', '........', '........',
+  ],
   floatlog: [
     '........', '........', '........', '........', '........', '.999999.', '98888889', '98778879',
     '98888889', '.999999.', '........', '........', '........', '........', '........', '........',
@@ -156,6 +160,10 @@ function flipH(src) {
 
 export function initArt() {
   for (const k in ART) sprites[k] = renderArt(ART[k]);
+ // vine lashings: green bands across the raft (one or two vines)
+  const lash = (cols) => ART.raft.map((r, y) => (y >= 4 && y <= 13) ? r.split('').map((c, x) => cols.includes(x) ? 'd' : c).join('') : r);
+  sprites.raft1 = renderArt(lash([2]));
+  sprites.raft2 = renderArt(lash([2, 5]));
   sprites.bushEmpty = renderArt(ART.bush.map(r => r.replace(/[2a]/g, '5')));
   sprites.heroSide1L = flipH(sprites.heroSide1);
   sprites.heroSide2L = flipH(sprites.heroSide2);
@@ -237,7 +245,7 @@ export function groundTile(type, tx, ty, frame = 0) {
     }
     case 'bridge': {
       // fallen dead tree spanning the gorge, water visible above/below
-      g.drawImage(groundTile('g', tx, ty, frame), 0, 0);
+      g.drawImage(groundTile('w', tx, ty, frame), 0, 0);
       for (let x = 0; x < 8; x++) {
         fat(g, x, 4, 11); fat(g, x, 5, 12); fat(g, x, 6, 15); fat(g, x, 7, 12);
         fat(g, x, 8, 12); fat(g, x, 9, 11); fat(g, x, 10, 11); fat(g, x, 11, 0);

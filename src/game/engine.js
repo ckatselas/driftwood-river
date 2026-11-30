@@ -3,13 +3,13 @@ import { drawText, wrap, CHAR_W } from './font.js';
 import { initArt, sprite, groundTile, hash, TILE } from './art.js';
 import {
   buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
-  BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
+  BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, CROSSING_ROW, CROSSING_X0, CROSSING_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
 } from './map.js';
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted } from './audio.js';
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
-const SAVE_KEY = 'driftwood-river-v2';
+const SAVE_KEY = 'driftwood-river-v3';
 const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
@@ -124,7 +124,8 @@ export class Game {
   newGame() {
     this.world = buildWorld();
     this.inv = {};
-    this.flags = { wreck: false, fire: false, chest: false, bridge: false, raft: false };
+    this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0 };
+    this.raft = { logs: false, vines: 0, warned: false };
     this.emptyBushes = {};
     this.day = 1;
     this.energy = 100;
@@ -150,7 +151,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, bushes: this.emptyBushes, day: this.day, energy: this.energy, lives: this.lives,
+        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, lives: this.lives,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -161,7 +162,7 @@ export class Game {
     try {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
-      this.inv = d.inv; this.flags = d.flags; this.emptyBushes = d.bushes || {};
+      this.inv = d.inv; this.flags = d.flags; this.raft = d.raft || { logs: false, vines: 0, warned: false }; this.emptyBushes = d.bushes || {};
       this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
@@ -399,21 +400,55 @@ export class Game {
             this.actions++; this.emptyBushes[k] = true; this.feed(25); sfx.eat(); this.say('SWEET AND JUICY. YOU FEEL STRONGER.'); this.save();
           } });
           break;
-        case 'L':
-          if (!this.flags.raft) {
-            const ok = this.count('LOG') >= 6 && this.count('ROPE') && this.count('VINES') >= 2;
-            push({ label: 'BUILD THE RAFT', enabled: ok,
-              why: 'A RAFT NEEDS 6 LOGS, ROPE AND 2 VINES. YOU HAVE ' + this.count('LOG') + ' LOGS, ' + this.count('VINES') + ' VINES' + (this.count('ROPE') ? ' AND ROPE.' : ', NO ROPE.'),
-              fn: work(15, () => {
-                this.give('LOG', -6); this.give('VINES', -2); this.give('ROPE', -1); this.flags.raft = true; sfx.build(); this.shake = 0.3;
-                this.say('YOU LASH THE LOGS TOGETHER. A STURDY NEW RAFT!');
+        case 'L': {
+          const raft = this.raft;
+          if (!raft.logs) {
+            push({ label: 'PLACE THE LOGS', enabled: this.count('LOG') >= 6,
+              why: 'A RAFT NEEDS 6 LOGS. YOU HAVE ' + this.count('LOG') + '.',
+              fn: work(10, () => {
+                this.give('LOG', -6); raft.logs = true; raft.vines = 0; raft.warned = false; sfx.build(); this.shake = 0.3;
+                this.say('YOU ROLL SIX LOGS SIDE BY SIDE AT THE WATER\'S EDGE. THEY STILL NEED LASHING TOGETHER.');
               }) });
           } else {
-            push({ label: 'LAUNCH THE RAFT!', enabled: this.count('PADDLE') > 0, why: 'YOU WILL NEED A PADDLE TO STEER IN THE RAPIDS.',
-              fn: () => this.startRapids() });
+            if (raft.vines < 2) push({ label: raft.vines ? 'LASH ON ANOTHER VINE' : 'LASH ON A VINE', enabled: this.count('VINES') > 0,
+              why: 'YOU NEED VINES TO LASH THE LOGS TOGETHER.',
+              fn: work(5, () => {
+                this.give('VINES', -1); raft.vines++; sfx.build();
+                this.say(raft.vines === 1
+                  ? 'ONE VINE BINDS THE LOGS... LOOSELY. ANOTHER WOULD MAKE IT SAFER.'
+                  : 'A SECOND VINE PULLS THE LOGS TIGHT. A STURDY RAFT!');
+              }) });
+            const anyway = raft.vines === 0 && raft.warned;
+            push({ label: anyway ? 'LAUNCH ANYWAY!' : 'LAUNCH THE RAFT!', enabled: this.count('PADDLE') > 0,
+              why: 'YOU WILL NEED A PADDLE TO STEER IN THE RAPIDS.',
+              fn: () => {
+                if (raft.vines === 0 && !raft.warned) {
+                  raft.warned = true; sfx.error();
+                  this.say("THE LOGS AREN'T TIED TOGETHER - THIS RAFT ISN'T STURDY! LASH IT WITH VINES FIRST.");
+                  return;
+                }
+                this.startRapids();
+              } });
           }
           break;
+        }
+        case '_':
+          push({ label: 'TIE THE LOGS WITH ROPE', enabled: this.count('ROPE') > 0, why: 'THE LOGS ROLL UNDERFOOT. YOU NEED SOMETHING TO TIE THEM.',
+            fn: work(6, () => {
+              for (let i = CROSSING_X0; i <= CROSSING_X1; i++) this.world[CROSSING_ROW][i] = '=';
+              this.give('ROPE', -1); this.flags.crossing = 2; sfx.build();
+              this.say('YOU LASH THE LOGS TIGHT WITH THE ROPE. A SAFE CROSSING TO THE EAST BANK!');
+            }) });
+          break;
         case 'w': case 's': case 'g':
+          if (y === CROSSING_ROW && x === CROSSING_X0 && !this.flags.crossing) {
+            push({ label: 'LAY 2 LOGS ACROSS', enabled: this.count('LOG') >= 2, why: 'YOU NEED 2 LOGS TO SPAN THE CHANNEL. THE ISLAND HAS A COUPLE OF TREES.',
+              fn: work(8, () => {
+                for (let i = CROSSING_X0; i <= CROSSING_X1; i++) this.world[CROSSING_ROW][i] = '_';
+                this.give('LOG', -2); this.flags.crossing = 1; sfx.splash(); this.shake = 0.3;
+                this.say('SPLASH! TWO LOGS SPAN THE CHANNEL, BUT THEY ROLL AND WOBBLE. THEY NEED TYING TOGETHER.');
+              }) });
+          }
           push({ label: 'DRINK (+' + this.drinkGain + ')', fn: () => this.drink() });
           if (this.count('LINE')) push({ label: 'GO FISHING', fn: work(4, () => {
             sfx.splash();
@@ -477,19 +512,23 @@ export class Game {
     this.give('STICK', 2);
     sfx.timber();
     this.shake = 0.9;
-    this.say('CRACK... TIMBER! THE DEAD TREE CRASHES ACROSS THE GORGE. A BRIDGE TO THE EAST BANK!');
+    this.say('CRACK... TIMBER! THE DEAD TREE CRASHES ACROSS THE WATER ONTO THE ISLAND!');
   }
 
   hint() {
-    const f = this.flags, n = (i) => this.count(i);
-    if (this.energy < 30) return 'YOU ARE TIRED. EAT BERRIES OR FISH, OR REST AT A LIT FIRE. WATER ONLY HELPS A LITTLE.';
-    if (!f.wreck && !f.raft) return 'SEARCH THE WRECK ON THE BEACH. SOMETHING MAY BE SALVAGEABLE.';
+    const f = this.flags, n = (i) => this.count(i), raft = this.raft;
+    if (this.energy < 30) return 'YOU ARE TIRED. EAT ISLAND BERRIES OR FISH, OR REST AT A LIT FIRE. WATER ONLY HELPS A LITTLE.';
+    if (!f.wreck) return 'SEARCH THE WRECK ON THE BEACH. SOMETHING MAY BE SALVAGEABLE.';
     if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
-    if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. A DEAD TREE LEANS OVER THE NARROW GORGE TO THE NORTH...';
-    if (!f.raft && (n('LOG') < 6 || n('VINES') < 2)) return 'CHOP 6 LOGS AND CUT 2 VINES IN THE FOREST ACROSS THE RIVER. ONE MORE LOG MAKES A PADDLE.';
-    if (!f.raft) return 'TAKE EVERYTHING TO THE RED-FLAGGED STAKE ON THE EAST SHORE AND BUILD YOUR RAFT.';
+    if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. THE DEAD TREE LEANING OVER THE WATER COULD BE FELLED ONTO THE ISLAND...';
+    if (f.crossing === 0 && n('LOG') < 2) return 'THE ISLAND HAS BERRIES AND TWO TREES. CHOP THEM FOR LOGS TO BRIDGE THE EAST CHANNEL.';
+    if (f.crossing === 0) return 'STAND ON THE ISLAND\'S EAST EDGE AND LAY 2 LOGS ACROSS THE CHANNEL.';
+    if (f.crossing === 1) return 'THE LOGS ROLL UNDERFOOT. TIE THEM TOGETHER WITH THE ROPE FROM THE WRECK.';
+    if (!raft.logs && n('LOG') < 6) return 'CHOP 6 LOGS ON THE EAST BANK, PLUS 1 FOR A PADDLE, AND CUT 2 VINES.';
+    if (!raft.logs) return 'PLACE THE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE.';
+    if (raft.vines < 2) return 'LASH THE RAFT WITH 2 VINES. ONE VINE IS RISKY, NONE IS FOOLHARDY.';
     if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG, THEN LAUNCH.';
     return 'EVERYTHING IS READY. LAUNCH THE RAFT FROM THE EAST SHORE!';
   }
@@ -498,8 +537,16 @@ export class Game {
   startRapids() {
     this.actions++;
     sfx.splash();
-    this.r = { dist: 0, len: 5600, x: 160, vx: 0, hp: 3, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
-    this.say('YOU PUSH OFF INTO THE CURRENT. HOLD LEFT OR RIGHT, OR DRAG ON THE RIVER TO STEER!');
+    const len = 5600, v = this.raft.vines;
+    const maxHp = v === 1 ? 1 : 3;
+    // no vines: it WILL come apart. one vine: one hit, and a 25% chance it drifts apart anyway
+    let breakAt = null;
+    if (v === 0) breakAt = len * (0.15 + Math.random() * 0.15);
+    else if (v === 1 && Math.random() < 0.25) breakAt = len * (0.25 + Math.random() * 0.55);
+    this.r = { dist: 0, len, x: 160, vx: 0, hp: maxHp, maxHp, breakAt, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    if (v === 0) this.say('YOU SHOVE THE LOOSE LOGS INTO THE CURRENT AND HOPE FOR THE BEST...');
+    else if (v === 1) this.say('ONE VINE WILL HAVE TO DO. ONE KNOCK COULD FINISH IT - STEER CAREFULLY!');
+    else this.say('YOU PUSH OFF INTO THE CURRENT. HOLD LEFT OR RIGHT, OR DRAG ON THE RIVER TO STEER!');
     this.setMode('rapids');
   }
 
@@ -514,6 +561,13 @@ export class Game {
     if (r.done) {
       r.done += dt;
       if (r.done > 2.5) { if (r.hp > 0) this.win(); else this.wreckRaft(); }
+      return;
+    }
+    if (r.breakAt && r.dist >= r.breakAt) {
+      r.hp = 0; r.done = 0.001; this.shake = 0.6; this.flash = 0.3;
+      sfx.crash();
+      this.say(this.raft.vines ? 'THE LONE VINE SNAPS! THE LOGS DRIFT APART BENEATH YOU!' : 'THE UNTIED LOGS ROLL APART BENEATH YOU!');
+      this.raft.vines = 0; this.raft.warned = false;
       return;
     }
     const speed = 60 + Math.min(45, r.dist / 110);
@@ -578,7 +632,9 @@ export class Game {
     this.day++;
     this.energy = 60;
     this.player = this.makePlayer('world', LAUNCH_SHORE.x, LAUNCH_SHORE.y);
-    this.say('YOU DRAG YOURSELF ASHORE AT THE LAUNCH SITE AND SALVAGE THE RAFT BY NIGHTFALL. TRY AGAIN!');
+    this.say(this.raft.vines
+      ? 'YOU DRAG YOURSELF ASHORE AT THE LAUNCH SITE AND SALVAGE THE RAFT BY NIGHTFALL. TRY AGAIN!'
+      : 'YOU DRAG YOURSELF ASHORE AND HAUL THE LOGS BACK TO THE STAKE BY NIGHTFALL. THEY NEED LASHING WITH VINES.');
     this.setMode('play');
     this.save();
   }
@@ -688,7 +744,7 @@ export class Game {
         drawText(b, String(Math.round(e)).padStart(3, ' '), 228, 1, PAL[C.lgrey], 2);
       } else {
         let s = '';
-        for (let i = 0; i < 3; i++) s += i < this.r.hp ? '♥' : ' ';
+        for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
         drawText(b, 'RAFT', 100, 1, PAL[C.lgrey], 2);
         drawText(b, s, 154, 1, PAL[C.lred], 2);
       }
@@ -895,7 +951,8 @@ export class Game {
       case 'r': G('cavefloor'); S('rock'); break;
       case 'W': G('sand'); S('wreck'); break;
       case 'F': G('grass'); S(this.flags.fire ? (Math.floor(this.time * 6) % 2 ? 'flame1' : 'flame2') : 'firepit'); break;
-      case 'L': G('sand'); if (this.flags.raft) S('raft'); S('stake'); break;
+      case 'L': G('sand'); if (this.raft.logs) S(['raft', 'raft1', 'raft2'][this.raft.vines]); S('stake'); break;
+      case '_': G('w'); S('looselogs'); break;
       case 'H': G('cavefloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
       default: G('grass');
     }
