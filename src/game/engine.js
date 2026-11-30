@@ -538,11 +538,11 @@ export class Game {
     this.actions++;
     sfx.splash();
     const len = 5600, v = this.raft.vines;
-    const maxHp = v === 1 ? 1 : 3;
-    // no vines: it WILL come apart. one vine: one hit, and a 25% chance it drifts apart anyway
+    const maxHp = v >= 2 ? 3 : 1;
+    // no vines: one hit, and it WILL come apart. one vine: one hit, and a 50% chance it drifts apart
     let breakAt = null;
     if (v === 0) breakAt = len * (0.15 + Math.random() * 0.15);
-    else if (v === 1 && Math.random() < 0.25) breakAt = len * (0.25 + Math.random() * 0.55);
+    else if (v === 1 && Math.random() < 0.5) breakAt = len * (0.2 + Math.random() * 0.6);
     this.r = { dist: 0, len, x: 160, vx: 0, hp: maxHp, maxHp, breakAt, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
     if (v === 0) this.say('YOU SHOVE THE LOOSE LOGS INTO THE CURRENT AND HOPE FOR THE BEST...');
     else if (v === 1) this.say('ONE VINE WILL HAVE TO DO. ONE KNOCK COULD FINISH IT - STEER CAREFULLY!');

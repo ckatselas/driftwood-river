@@ -8,7 +8,7 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 - Watch your energy. Eat berries or cooked fish, and rest at a lit fire to start a new day.
 - You have **3 lives**. Run out of energy and you collapse, losing a life; lose all 3 and it's game over.
 - Berries only grow on the island in the middle of the river. Fell the dead tree to reach it, then build your own crossing to the east bank: lay 2 logs, then tie them with rope.
-- Build the raft in stages at the red-flagged stake: place 6 logs, then lash on vines. With no vines the raft falls apart; with one vine it has a single heart and a 25% chance of drifting apart. Two vines make it sturdy.
+- Build the raft in stages at the red-flagged stake: place 6 logs, then lash on vines. With no vines the raft has a single heart and always falls apart; with one vine it has a single heart and a 50% chance of drifting apart. Two vines make it sturdy.
 - River water helps less each time you drink (+6, +4, +2, +1, then nothing) and recovers after about 40 seconds or a night's rest.
 - Stuck? Tap **HINT**.
 - In the rapids, hold **LEFT/RIGHT** or drag on the river to steer.
