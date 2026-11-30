@@ -8,6 +8,7 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 - Watch two meters. **Health** falls as you work and go hungry, and comes back when you eat berries or cooked fish. **Energy** drains with hard work and refills when you sleep at a lit fire.
 - When Energy gets low you're warned. Below 20 you're too tired for heavy jobs (chopping trees, fishing, laying or repairing logs, carving), but you can still snap saplings, cut vines and eat.
 - Water gives a little Health and a little Energy.
+- The camp fire burns down as you play and goes out. Feed it a stick (+90s) or a log (+240s, but that's a log your raft doesn't get), and relight it with a stick and your flint. Sleeping uses up fuel too, and saplings regrow overnight so you won't run out of sticks.
 - Sleeping hungry (Health under 50) only partly restores Energy, so eat before bed.
 - Carrying weighs you down: logs make every step (and, to a lesser degree, every job) drain more Energy. The bag label turns yellow (HEAVY) or red (VERY HEAVY).
 - Logs go down one at a time, 2 for the east crossing and 6 for the raft, so you can ferry them in smaller loads.

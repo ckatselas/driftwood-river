@@ -19,6 +19,12 @@ const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
 const TIRED_WARN = 32;        // warn the player when energy drops below this
 const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT'];
 const RAFT_LOGS = 6;
+const FIRE_LIGHT = 150;       // seconds of play a fresh fire burns
+const FIRE_STICK = 90;        // fuel from one stick
+const FIRE_LOG = 240;         // fuel from one log
+const FIRE_MAX = 300;
+const FIRE_NIGHT = 70;        // fuel a night's sleep uses up
+const FIRE_LOW = 25;          // warn when fuel drops below this
 // how heavy each item is to carry (logs dominate)
 const WEIGHT = { LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
@@ -138,6 +144,9 @@ export class Game {
     this.energy = 100;   // HEALTH: restored by food (and a little water)
     this.stamina = 100;  // ENERGY: drained by work, restored by sleep
     this.tiredWarned = false;
+    this.fireFuel = 0;
+    this.fireWarned = false;
+    this.snapped = [];
     this.lives = MAX_LIVES;
     this.drinkGain = DRINK_MAX;
     this.lastDrink = -999;
@@ -160,7 +169,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, lives: this.lives,
+        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, fireFuel: this.fireFuel, snapped: this.snapped, lives: this.lives,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -174,7 +183,8 @@ export class Game {
       this.inv = d.inv; this.flags = d.flags; this.raft = Object.assign({ logCount: 0, logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 }, d.raft || {});
       if (this.raft.logs) this.raft.logCount = RAFT_LOGS;
       this.flags.crossingLogs = this.flags.crossingLogs ?? (this.flags.crossing ? 2 : 0); this.emptyBushes = d.bushes || {};
-      this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
+      this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false;
+      this.fireFuel = d.fireFuel ?? (d.flags.fire ? FIRE_LIGHT : 0); this.fireWarned = false; this.snapped = d.snapped || []; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
       this.messages = [];
@@ -296,7 +306,8 @@ export class Game {
     let d = 'YOU SEE ' + (NAMES[t] || 'SOMETHING ODD') + '.';
     if (t === 'B' && this.emptyBushes[this.focusKey()]) d = 'THE BUSH IS PICKED BARE. BERRIES REGROW OVERNIGHT.';
     if (t === 'W' && this.flags.wreck) d = 'THE WRECK IS PICKED CLEAN.';
-    if (t === 'F' && this.flags.fire) d = 'THE FIRE CRACKLES WARMLY.';
+    if (t === 'F' && this.flags.fire) d = this.fireFuel < FIRE_LOW ? 'THE FIRE IS DOWN TO EMBERS.' : this.fireFuel < 90 ? 'THE FIRE IS BURNING STEADILY BUT WILL NEED FUEL SOON.' : 'THE FIRE CRACKLES WARMLY.';
+    if (t === 'F' && !this.flags.fire && this.flags.everLit) d = 'COLD ASH. RELIGHT IT WITH A STICK AND YOUR FLINT.';
     if (t === 'H' && this.flags.chest) d = 'THE CHEST IS EMPTY NOW.';
     this.say(d);
   }
@@ -373,8 +384,8 @@ export class Game {
           break;
         case 'Y':
           push({ label: 'SNAP OFF A BRANCH', fn: work(3, () => {
-            this.give('STICK'); this.world[y][x] = ','; sfx.chop();
-            this.say('SNAP! YOU TAKE A DRY BRANCH. THE SAPLING IS TOO THIN FOR ANYTHING MORE.');
+            this.give('STICK'); this.world[y][x] = ','; this.snapped.push([x, y]); sfx.chop();
+            this.say('SNAP! YOU TAKE A DRY BRANCH. A NEW ONE WILL SPROUT OVERNIGHT.');
           }) });
           break;
         case 'p':
@@ -388,8 +399,21 @@ export class Game {
             const ok = this.count('STICK') && this.count('FLINT');
             push({ label: 'LIGHT A FIRE', enabled: !!ok,
               why: 'YOU NEED A DRY STICK AND SOMETHING TO MAKE A SPARK.',
-              fn: work(2, () => { this.flags.fire = true; this.give('STICK', -1); sfx.fire(); this.say('YOU STRIKE THE FLINT. THE KINDLING CATCHES - A FIRE!'); }) });
+              fn: work(2, () => {
+                const relight = this.flags.everLit;
+                this.flags.fire = true; this.flags.everLit = true; this.fireFuel = FIRE_LIGHT; this.fireWarned = false;
+                this.give('STICK', -1); sfx.fire();
+                this.say(relight ? 'SPARKS CATCH THE KINDLING. THE FIRE CRACKLES BACK TO LIFE.' : 'YOU STRIKE THE FLINT. THE KINDLING CATCHES - A FIRE!');
+              }) });
           } else {
+            if (this.count('STICK') && this.fireFuel < FIRE_MAX - 20) push({ label: 'ADD A STICK TO THE FIRE', fn: work(1, () => {
+              this.give('STICK', -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_STICK); this.fireWarned = false; sfx.fire();
+              this.say('THE FLAMES LEAP UP AROUND THE STICK.');
+            }) });
+            if (this.count('LOG') && this.fireFuel < FIRE_MAX - 60) push({ label: 'ADD A LOG TO THE FIRE', fn: work(2, () => {
+              this.give('LOG', -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_LOG); this.fireWarned = false; sfx.fire();
+              this.say('A BIG LOG WILL BURN FOR A LONG TIME - BUT IT IS ONE LESS FOR YOUR RAFT.');
+            }) });
             if (!this.count('TORCH')) push({ label: 'MAKE A TORCH', enabled: this.count('STICK') > 0,
               why: 'YOU NEED ANOTHER STICK TO MAKE A TORCH.',
               fn: work(1, () => { this.give('STICK', -1); this.give('TORCH'); sfx.fire(); this.say('YOU WRAP A STICK WITH DRY GRASS AND LIGHT IT. A TORCH!'); }) });
@@ -541,11 +565,17 @@ export class Game {
     this.tiredWarned = false;
     this.emptyBushes = {};
     this.drinkGain = DRINK_MAX;
+    for (const [x, y] of this.snapped) if (this.world[y][x] === ',') this.world[y][x] = 'Y';
+    this.snapped = [];
+    this.fireFuel = Math.max(0, this.fireFuel - FIRE_NIGHT);
+    const burntOut = this.fireFuel <= 0;
+    if (burntOut) this.flags.fire = false;
     sfx.rest();
     this.fade = 1.6;
     this.say(hungry
       ? 'HUNGER KEEPS YOU TOSSING ALL NIGHT. YOU WAKE ONLY PARTLY RESTED. EAT BEFORE YOU SLEEP! DAY ' + this.day + '.'
       : 'YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
+    if (burntOut) this.say('BY MORNING THE FIRE HAS BURNT DOWN TO COLD ASH.');
     this.save();
   }
 
@@ -574,7 +604,8 @@ export class Game {
     const f = this.flags, n = (i) => this.count(i), raft = this.raft;
     if (this.energy < 30) return 'YOUR HEALTH IS LOW. EAT ISLAND BERRIES OR COOKED FISH. WATER ONLY HELPS A LITTLE.';
     if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP AT THE CAMP FIRE BEFORE ANY MORE HEAVY WORK.';
-    if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
+    if (!f.fire && f.everLit && this.stamina < TIRED_WARN) return 'YOUR FIRE HAS GONE OUT. RELIGHT IT WITH A STICK AND FLINT SO YOU CAN SLEEP.';
+    if (!f.fire && !f.everLit) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
     if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. THE DEAD TREE LEANING OVER THE WATER COULD BE FELLED ONTO THE ISLAND...';
@@ -780,6 +811,19 @@ export class Game {
 
     if (this.mode === 'play') {
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
+      if (this.flags.fire) {
+        this.fireFuel -= dt;
+        if (!this.fireWarned && this.fireFuel < FIRE_LOW) {
+          this.fireWarned = true;
+          this.say('YOUR CAMP FIRE IS BURNING LOW. FEED IT A STICK OR A LOG.');
+        }
+        if (this.fireFuel <= 0) {
+          this.fireFuel = 0; this.flags.fire = false;
+          sfx.splash();
+          this.say('YOUR CAMP FIRE HAS GONE OUT. RELIGHT IT WITH A STICK AND YOUR FLINT.');
+          this.save();
+        }
+      }
       this.updatePlayer(dt);
     }
     else if (this.mode === 'rapids') this.updateRapids(dt);
@@ -1073,7 +1117,14 @@ export class Game {
       case 'B': G('grass'); S(this.emptyBushes[this.player.map + wx + ',' + wy] ? 'bushEmpty' : 'bush'); break;
       case 'r': G('cavefloor'); S('rock'); break;
       case 'W': G('sand'); S('wreck'); break;
-      case 'F': G('grass'); S(this.flags.fire ? (Math.floor(this.time * 6) % 2 ? 'flame1' : 'flame2') : 'firepit'); break;
+      case 'F': {
+        G('grass');
+        if (!this.flags.fire) { S('firepit'); break; }
+        const f = Math.floor(this.time * 6) % 2;
+        if (this.fireFuel < FIRE_LOW) S(f && Math.floor(this.time * 2) % 2 ? 'flame2' : 'firepit');
+        else S(f ? 'flame1' : 'flame2');
+        break;
+      }
       case 'L': {
         G('sand');
         const raft = this.raft;
