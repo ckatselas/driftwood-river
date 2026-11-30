@@ -14,7 +14,10 @@ const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
 const DRINK_RESET = 40;
-const DROWN_CHANCE = 0.3;     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const DROWN_CHANCE = 0.3;
+const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
+const TIRED_WARN = 32;        // warn the player when energy drops below this
+const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE THE LOGS', 'LAY 2 LOGS ACROSS', 'CARVE A PADDLE', 'REPAIR RAFT'];     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -129,7 +132,9 @@ export class Game {
     this.raft = { logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 };
     this.emptyBushes = {};
     this.day = 1;
-    this.energy = 100;
+    this.energy = 100;   // HEALTH: restored by food (and a little water)
+    this.stamina = 100;  // ENERGY: drained by work, restored by sleep
+    this.tiredWarned = false;
     this.lives = MAX_LIVES;
     this.drinkGain = DRINK_MAX;
     this.lastDrink = -999;
@@ -152,7 +157,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, lives: this.lives,
+        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, lives: this.lives,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -164,7 +169,7 @@ export class Game {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
       this.inv = d.inv; this.flags = d.flags; this.raft = Object.assign({ logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 }, d.raft || {}); this.emptyBushes = d.bushes || {};
-      this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
+      this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
       this.messages = [];
@@ -196,10 +201,24 @@ export class Game {
   tileAt(x, y, g = this.grid()) { return (y >= 0 && y < g.length && x >= 0 && x < g[0].length) ? g[y][x] : null; }
   count(item) { return this.inv[item] || 0; }
   give(item, n = 1) { this.inv[item] = this.count(item) + n; if (this.inv[item] <= 0) delete this.inv[item]; }
+  // effort costs ENERGY in full and HEALTH (hunger) at a lower rate
   tire(n) {
-    this.energy = clamp(this.energy - n, 0, 100);
-    if (this.energy <= 0) this.collapse();
+    const before = this.stamina;
+    this.stamina = clamp(this.stamina - n, 0, 100);
+    this.energy = clamp(this.energy - n * 0.6, 0, 100);
+    if (this.energy <= 0 || this.stamina <= 0) { this.collapse(); return; }
+    if (this.stamina > TIRED_WARN + 8) this.tiredWarned = false;
+    if (before >= TIRED_LIMIT && this.stamina < TIRED_LIMIT) {
+      sfx.error();
+      this.say('YOU ARE TOO TIRED FOR HEAVY WORK. SLEEP AT THE FIRE TO GET YOUR ENERGY BACK.');
+    } else if (!this.tiredWarned && this.stamina < TIRED_WARN) {
+      this.tiredWarned = true;
+      sfx.error();
+      this.say('YOU ARE GROWING WEARY. SOON YOU WILL BE TOO TIRED TO CHOP OR FISH.');
+    }
   }
+  rested(n) { this.stamina = clamp(this.stamina + n, 0, 100); }
+  tooTired() { return this.stamina < TIRED_LIMIT; }
   feed(n) { this.energy = clamp(this.energy + n, 0, 100); }
 
   collapse() {
@@ -212,10 +231,11 @@ export class Game {
       this.gameOver('ALL 3 LIVES LOST');
       return;
     }
-    this.say('EXHAUSTED, YOU COLLAPSE... YOU WAKE AT CAMP THE NEXT DAY. '
+    this.say((this.stamina <= 0 ? 'WORN OUT' : 'WEAK WITH HUNGER') + ', YOU COLLAPSE... YOU WAKE AT CAMP THE NEXT DAY. '
       + (this.lives === 1 ? 'LAST LIFE - EAT WELL!' : this.lives + ' LIVES LEFT.'));
     this.day++;
-    this.energy = 50;
+    this.energy = Math.max(this.energy, 50);
+    this.stamina = 70;
     this.emptyBushes = {};
     this.player = this.makePlayer('world', START.x, START.y);
     this.save();
@@ -472,6 +492,9 @@ export class Game {
     if (this.count('RAW FISH') && !labels.has('COOK FISH')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
     if (hatchet && this.count('LOG') && !this.count('PADDLE')) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
     push({ label: 'HINT', fn: () => this.say(this.hint()) });
+    if (this.tooTired()) for (const a of acts) {
+      if (HEAVY.some(h => a.label.startsWith(h))) { a.enabled = false; a.why = 'TOO TIRED FOR HEAVY WORK. SLEEP AT THE FIRE FIRST.'; }
+    }
     return acts;
   }
 
@@ -479,6 +502,7 @@ export class Game {
     this.actions++;
     const gain = this.drinkGain;
     this.feed(gain);
+    if (gain > 0) this.rested(2);
     this.lastDrink = this.time;
     const i = DRINK_STEPS.indexOf(gain);
     this.drinkGain = DRINK_STEPS[Math.min(DRINK_STEPS.length - 1, i + 1)];
@@ -492,12 +516,13 @@ export class Game {
   rest() {
     this.actions++;
     this.day++;
-    this.energy = 100;
+    this.stamina = 100;
+    this.tiredWarned = false;
     this.emptyBushes = {};
     this.drinkGain = DRINK_MAX;
     sfx.rest();
     this.fade = 1.6;
-    this.say('YOU SLEEP BY THE FIRE. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
+    this.say('YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
     this.save();
   }
 
@@ -524,7 +549,8 @@ export class Game {
 
   hint() {
     const f = this.flags, n = (i) => this.count(i), raft = this.raft;
-    if (this.energy < 30) return 'YOU ARE TIRED. EAT ISLAND BERRIES OR FISH, OR REST AT A LIT FIRE. WATER ONLY HELPS A LITTLE.';
+    if (this.energy < 30) return 'YOUR HEALTH IS LOW. EAT ISLAND BERRIES OR COOKED FISH. WATER ONLY HELPS A LITTLE.';
+    if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP AT THE CAMP FIRE BEFORE ANY MORE HEAVY WORK.';
     if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
@@ -657,12 +683,14 @@ export class Game {
         this.gameOver('DROWNED');
         return;
       }
-      this.energy = 40;
+      this.energy = Math.min(this.energy, 40);
+      this.stamina = Math.min(this.stamina, 30);
       this.say('THE CURRENT DRAGS YOU UNDER! YOU NEARLY DROWN BEFORE WASHING ASHORE. '
         + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
     } else {
       this.day++;
-      this.energy = 60;
+      this.energy = Math.min(this.energy, 60);
+      this.stamina = Math.min(this.stamina, 50);
     }
     const timber = this.count('LOG') + this.choppableTrees();
     if (timber < raft.repairLogs) {
@@ -800,11 +828,16 @@ export class Game {
       drawText(b, 'DAY ' + this.day, 4, 1, PAL[C.white], 2);
       if (this.mode === 'play') {
         for (let i = 0; i < MAX_LIVES; i++) drawText(b, '♥', 80 + i * 12, 1, PAL[i < this.lives ? C.lred : C.dgrey], 2);
-        b.fillStyle = PAL[C.dgrey]; b.fillRect(120, 3, 104, 10);
-        const e = this.energy;
-        b.fillStyle = PAL[e > 50 ? C.lgreen : e > 25 ? C.yellow : C.lred];
-        if (e > 25 || Math.floor(this.time * 4) % 2) b.fillRect(122, 5, Math.round(e), 6);
-        drawText(b, String(Math.round(e)).padStart(3, ' '), 228, 1, PAL[C.lgrey], 2);
+        const blink = Math.floor(this.time * 4) % 2;
+        const bar = (label, v, y, low, cols) => {
+          drawText(b, label, 120, y, PAL[v < low && blink ? C.lred : C.lgrey], 1);
+          b.fillStyle = PAL[C.dgrey]; b.fillRect(158, y, 104, 7);
+          b.fillStyle = PAL[v > 60 ? cols[0] : v > low ? cols[1] : C.lred];
+          if (v >= low || blink) b.fillRect(160, y + 1, Math.round(v), 5);
+          drawText(b, String(Math.round(v)).padStart(3, ' '), 266, y, PAL[C.lgrey], 1);
+        };
+        bar('HEALTH', this.energy, 0, 25, [C.lgreen, C.yellow]);
+        bar('ENERGY', this.stamina, 8, TIRED_WARN, [C.cyan, C.yellow]);
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';

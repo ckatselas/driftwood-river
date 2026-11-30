@@ -5,8 +5,10 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 ## How to play
 - **Tap the map** to walk, or tap an object (a tree, bush, wreck or cave) to walk up to it.
 - **The buttons under the map change with where you're standing.** They're your actions.
-- Watch your energy. Eat berries or cooked fish, and rest at a lit fire to start a new day.
-- You have **3 lives**. Run out of energy and you collapse, losing a life; lose all 3 and it's game over.
+- Watch two meters. **Health** falls as you work and go hungry, and comes back when you eat berries or cooked fish. **Energy** drains with hard work and refills when you sleep at a lit fire.
+- When Energy gets low you're warned. Below 20 you're too tired for heavy jobs (chopping trees, fishing, laying or repairing logs, carving), but you can still snap saplings, cut vines and eat.
+- Water gives a little Health and a little Energy.
+- You have **3 lives**. Run out of Health or Energy and you collapse, losing a life; lose all 3 and it's game over.
 - Berries only grow on the island in the middle of the river. Fell the dead tree to reach it, then build your own crossing to the east bank: lay 2 logs, then tie them with rope.
 - Build the raft in stages at the red-flagged stake: place 6 logs, then lash on vines. With no vines the raft has a single heart and always falls apart; with one vine it has a single heart and a 50% chance of drifting apart. Two vines make it sturdy.
 - You can launch without a paddle, but you won't be able to steer.
