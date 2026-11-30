@@ -9,7 +9,7 @@ import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted } from './aud
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
-const SAVE_KEY = 'driftwood-river-v3';
+const SAVE_KEY = 'driftwood-river-v4';
 const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
@@ -136,8 +136,8 @@ export class Game {
     this.player = this.makePlayer('world', START.x, START.y);
     this.messages = [];
     this.focus = null;
-    this.say('CRUNCH! YOUR RAFT HAS SMASHED ON THE ROCKS.');
-    this.say('YOU ARE STRANDED ON THE WEST BANK.');
+    this.say('CRUNCH! YOUR RAFT SMASHED ON THE ISLAND ROCKS.');
+    this.say('YOU SWAM TO THE WEST BANK - NOW YOU ARE STRANDED.');
     this.say('BUILD A NEW RAFT AND ESCAPE DOWNRIVER. TAP TO MOVE.');
     this.setMode('play');
     this.save();
@@ -524,14 +524,14 @@ export class Game {
   hint() {
     const f = this.flags, n = (i) => this.count(i), raft = this.raft;
     if (this.energy < 30) return 'YOU ARE TIRED. EAT ISLAND BERRIES OR FISH, OR REST AT A LIT FIRE. WATER ONLY HELPS A LITTLE.';
-    if (!f.wreck) return 'SEARCH THE WRECK ON THE BEACH. SOMETHING MAY BE SALVAGEABLE.';
     if (!f.fire) return 'A FIRE WOULD HELP. SNAP A BRANCH OFF A SAPLING AND LOOK FOR FLINT AMONG THE PEBBLES BY THE RIVER.';
     if (!n('HATCHET') && !n('TORCH')) return 'THE CAVE IN THE NORTHERN CLIFFS IS DARK. MAKE A TORCH AT THE FIRE WITH ANOTHER BRANCH.';
     if (!n('HATCHET')) return 'EXPLORE THE CAVE IN THE NORTHERN CLIFFS WITH YOUR TORCH.';
     if (!f.bridge) return 'THERE ISN\'T ENOUGH TIMBER OVER HERE. THE DEAD TREE LEANING OVER THE WATER COULD BE FELLED ONTO THE ISLAND...';
+    if (!f.wreck) return 'YOUR OLD RAFT WASHED UP ON THE ISLAND. SEARCH THE WRECK - SOMETHING MAY BE SALVAGEABLE.';
     if (f.crossing === 0 && n('LOG') < 2) return 'THE ISLAND HAS BERRIES AND TWO TREES. CHOP THEM FOR LOGS TO BRIDGE THE EAST CHANNEL.';
     if (f.crossing === 0) return 'STAND ON THE ISLAND\'S EAST EDGE AND LAY 2 LOGS ACROSS THE CHANNEL.';
-    if (f.crossing === 1) return 'THE LOGS ROLL UNDERFOOT. TIE THEM TOGETHER WITH THE ROPE FROM THE WRECK.';
+    if (f.crossing === 1) return 'THE LOGS ROLL UNDERFOOT. TIE THEM TOGETHER WITH THE ROPE FROM THE WRECK ON THE ISLAND.';
     if (!raft.logs && n('LOG') < 6) return 'CHOP 6 LOGS ON THE EAST BANK, PLUS 1 FOR A PADDLE, AND CUT 2 VINES.';
     if (!raft.logs) return 'PLACE THE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE.';
     if (raft.vines < 2) return 'LASH THE RAFT WITH 2 VINES. ONE VINE IS RISKY, NONE IS FOOLHARDY.';
@@ -962,9 +962,10 @@ export class Game {
   placeName() {
     const p = this.player;
     if (this.inCave()) return 'THE CAVE';
-    if (this.tileAt(p.x, p.y) === '=') return 'THE GORGE';
-    if (p.x <= 8) return 'WEST BANK';
-    if (p.x >= 12) return 'EAST BANK';
+    if (this.tileAt(p.x, p.y) === '=') return 'LOG BRIDGE';
+    if (p.x <= 5) return 'WEST BANK';
+    if (p.x >= 14) return 'EAST BANK';
+    if (p.x >= 7 && p.x <= 11) return 'THE ISLAND';
     return 'THE RIVER';
   }
 
