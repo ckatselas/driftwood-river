@@ -125,7 +125,7 @@ export class Game {
     this.world = buildWorld();
     this.inv = {};
     this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0 };
-    this.raft = { logs: false, vines: 0, warned: false };
+    this.raft = { logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 };
     this.emptyBushes = {};
     this.day = 1;
     this.energy = 100;
@@ -162,7 +162,7 @@ export class Game {
     try {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
-      this.inv = d.inv; this.flags = d.flags; this.raft = d.raft || { logs: false, vines: 0, warned: false }; this.emptyBushes = d.bushes || {};
+      this.inv = d.inv; this.flags = d.flags; this.raft = Object.assign({ logs: false, vines: 0, warned: false, damaged: false, repairLogs: 0 }, d.raft || {}); this.emptyBushes = d.bushes || {};
       this.day = d.day; this.energy = d.energy; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
@@ -208,8 +208,7 @@ export class Game {
     if (this.lives <= 0) {
       this.player.path = [];
       this.say('EXHAUSTED AND STARVING, YOU COLLAPSE FOR THE LAST TIME...');
-      this.clearSave();
-      this.setMode('over');
+      this.gameOver('ALL 3 LIVES LOST');
       return;
     }
     this.say('EXHAUSTED, YOU COLLAPSE... YOU WAKE AT CAMP THE NEXT DAY. '
@@ -418,9 +417,16 @@ export class Game {
                   ? 'ONE VINE BINDS THE LOGS... LOOSELY. ANOTHER WOULD MAKE IT SAFER.'
                   : 'A SECOND VINE PULLS THE LOGS TIGHT. A STURDY RAFT!');
               }) });
+            if (raft.damaged) push({ label: 'REPAIR RAFT (' + raft.repairLogs + (raft.repairLogs === 1 ? ' LOG)' : ' LOGS)'),
+              enabled: this.count('LOG') >= raft.repairLogs,
+              why: 'THE BATTERED RAFT NEEDS ' + raft.repairLogs + (raft.repairLogs === 1 ? ' NEW LOG' : ' NEW LOGS') + '. YOU HAVE ' + this.count('LOG') + '.',
+              fn: work(8, () => {
+                this.give('LOG', -raft.repairLogs); raft.damaged = false; raft.repairLogs = 0; sfx.build(); this.shake = 0.2;
+                this.say('YOU REPLACE THE SPLIT TIMBERS. THE RAFT IS SEAWORTHY AGAIN.');
+              }) });
             const anyway = raft.vines === 0 && raft.warned;
-            push({ label: anyway ? 'LAUNCH ANYWAY!' : 'LAUNCH THE RAFT!', enabled: this.count('PADDLE') > 0,
-              why: 'YOU WILL NEED A PADDLE TO STEER IN THE RAPIDS.',
+            push({ label: anyway ? 'LAUNCH ANYWAY!' : 'LAUNCH THE RAFT!', enabled: !raft.damaged,
+              why: 'THE RAFT IS BROKEN. REPAIR IT BEFORE YOU LAUNCH.',
               fn: () => {
                 if (raft.vines === 0 && !raft.warned) {
                   raft.warned = true; sfx.error();
@@ -529,7 +535,8 @@ export class Game {
     if (!raft.logs && n('LOG') < 6) return 'CHOP 6 LOGS ON THE EAST BANK, PLUS 1 FOR A PADDLE, AND CUT 2 VINES.';
     if (!raft.logs) return 'PLACE THE LOGS AT THE RED-FLAGGED STAKE ON THE EAST SHORE.';
     if (raft.vines < 2) return 'LASH THE RAFT WITH 2 VINES. ONE VINE IS RISKY, NONE IS FOOLHARDY.';
-    if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG, THEN LAUNCH.';
+    if (raft.damaged) return 'THE RAFT NEEDS ' + raft.repairLogs + ' LOG(S) TO REPAIR. TIMBER IS RUNNING OUT - CHOOSE YOUR RUNS CAREFULLY.';
+    if (!n('PADDLE')) return 'CARVE A PADDLE FROM A LOG. WITHOUT ONE YOU CANNOT STEER IN THE RAPIDS.';
     return 'EVERYTHING IS READY. LAUNCH THE RAFT FROM THE EAST SHORE!';
   }
 
@@ -543,10 +550,12 @@ export class Game {
     let breakAt = null;
     if (v === 0) breakAt = len * (0.15 + Math.random() * 0.15);
     else if (v === 1 && Math.random() < 0.5) breakAt = len * (0.2 + Math.random() * 0.6);
-    this.r = { dist: 0, len, x: 160, vx: 0, hp: maxHp, maxHp, breakAt, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    const noPaddle = !this.count('PADDLE');
+    this.r = { dist: 0, len, x: 160, vx: 0, hp: maxHp, maxHp, breakAt, noPaddle, drift: Math.random() * 6, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
     if (v === 0) this.say('YOU SHOVE THE LOOSE LOGS INTO THE CURRENT AND HOPE FOR THE BEST...');
     else if (v === 1) this.say('ONE VINE WILL HAVE TO DO. ONE KNOCK COULD FINISH IT - STEER CAREFULLY!');
     else this.say('YOU PUSH OFF INTO THE CURRENT. HOLD LEFT OR RIGHT, OR DRAG ON THE RIVER TO STEER!');
+    if (noPaddle) this.say('NO PADDLE! YOU CAN ONLY HOLD ON AS THE CURRENT TAKES YOU...');
     this.setMode('rapids');
   }
 
@@ -567,7 +576,6 @@ export class Game {
       r.hp = 0; r.done = 0.001; this.shake = 0.6; this.flash = 0.3;
       sfx.crash();
       this.say(this.raft.vines ? 'THE LONE VINE SNAPS! THE LOGS DRIFT APART BENEATH YOU!' : 'THE UNTIED LOGS ROLL APART BENEATH YOU!');
-      this.raft.vines = 0; this.raft.warned = false;
       return;
     }
     const speed = 60 + Math.min(45, r.dist / 110);
@@ -575,7 +583,11 @@ export class Game {
 
     // steering: hold buttons or drag on the view
     let steer = 0;
-    for (const p of this.pointers.values()) {
+    if (r.noPaddle) {
+      // helpless: the current swings the raft from bank to bank
+      const want = this.river(r.dist).cx + Math.sin(this.time * 0.9 + r.drift) * this.river(r.dist).half * 1.1;
+      steer = clamp((want - r.x) / 40, -1, 1) * 0.7;
+    } else for (const p of this.pointers.values()) {
       if (p.y >= VIEW_Y && p.y < VIEW_Y + VIEW_H) steer = clamp((p.x - r.x) / 30, -1, 1);
       for (const b of this.buttons) if (b.hold && p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h) steer = b.hold;
     }
@@ -629,15 +641,50 @@ export class Game {
   }
 
   wreckRaft() {
+    const raft = this.raft;
+    raft.damaged = true;
+    raft.repairLogs = 1 + Math.floor(Math.random() * 2); // 1-2 logs
     this.day++;
     this.energy = 60;
     this.player = this.makePlayer('world', LAUNCH_SHORE.x, LAUNCH_SHORE.y);
-    this.say(this.raft.vines
-      ? 'YOU DRAG YOURSELF ASHORE AT THE LAUNCH SITE AND SALVAGE THE RAFT BY NIGHTFALL. TRY AGAIN!'
-      : 'YOU DRAG YOURSELF ASHORE AND HAUL THE LOGS BACK TO THE STAKE BY NIGHTFALL. THEY NEED LASHING WITH VINES.');
     this.setMode('play');
+    const timber = this.count('LOG') + this.choppableTrees();
+    if (timber < raft.repairLogs) {
+      this.say('YOU DRAG THE WRECKAGE ASHORE... BUT THERE IS NO TIMBER LEFT TO MEND IT.');
+      this.gameOver('NO TIMBER LEFT');
+      return;
+    }
+    this.say('YOU DRAG YOURSELF AND THE BATTERED RAFT ASHORE. IT NEEDS ' + raft.repairLogs
+      + (raft.repairLogs === 1 ? ' NEW LOG' : ' NEW LOGS') + ' BEFORE IT WILL FLOAT AGAIN. ' + timber + ' LEFT ON THE ISLAND AND BANK.');
     this.save();
   }
+
+  // trees you can still reach and chop
+  choppableTrees() {
+    const g = this.world, seen = new Set([this.player.y * SW + this.player.x]), q = [[this.player.x, this.player.y]];
+    let n = 0;
+    const counted = new Set();
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const [dx, dy] of DIRS) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= SW || ny >= SH) continue;
+        const k = ny * SW + nx, t = g[ny][nx];
+        if ((t === 'T' || t === 'V') && !counted.has(k)) { counted.add(k); n++; }
+        if (seen.has(k) || !this.isWalk(t)) continue;
+        seen.add(k); q.push([nx, ny]);
+      }
+    }
+    return n;
+  }
+
+  gameOver(reason) {
+    this.overReason = reason;
+    this.player.path = [];
+    this.clearSave();
+    this.setMode('over');
+  }
+
 
   win() {
     this.clearSave();
@@ -1087,6 +1134,10 @@ export class Game {
       b.fillStyle = PAL[held ? C.lblue : C.blue]; b.fillRect(x, y, 152, h);
       b.fillStyle = PAL[C.lblue];
       b.fillRect(x, y, 152, 2); b.fillRect(x, y + h - 2, 152, 2); b.fillRect(x, y, 2, h); b.fillRect(x + 150, y, 2, h);
+      if (r.noPaddle) {
+        drawText(b, 'NO PADDLE', x + Math.floor((152 - 9 * 12) / 2), y + Math.floor(h / 2) - 7, PAL[C.grey], 2);
+        continue;
+      }
       drawText(b, label, x + Math.floor((152 - label.length * 12) / 2), y + Math.floor(h / 2) - 7, PAL[held ? C.blue : C.white], 2);
       this.buttons.push({ label, hold: dir, x, y, w: 152, h, fn: () => {} });
     }
@@ -1104,7 +1155,8 @@ export class Game {
     b.fillStyle = PAL[C.red]; b.fillRect(20, VIEW_Y + 24, 280, 2); b.fillRect(20, VIEW_Y + 150, 280, 2);
     const flash = Math.floor(this.time * 3) % 2 ? C.lred : C.red;
     drawText(b, 'GAME OVER', 106, VIEW_Y + 36, PAL[flash], 2);
-    drawText(b, 'ALL 3 LIVES LOST', 64, VIEW_Y + 66, PAL[C.white], 2);
+    const why = this.overReason || 'ALL 3 LIVES LOST';
+    drawText(b, why, Math.floor((W - why.length * 12) / 2), VIEW_Y + 66, PAL[C.white], 2);
     drawText(b, 'DAYS SURVIVED: ' + this.day, 64, VIEW_Y + 90, PAL[C.white], 2);
     drawText(b, 'THE RIVER WINS... THIS TIME.', 76, VIEW_Y + 124, PAL[C.lgrey], 1);
     this.messagePanel();
