@@ -34,6 +34,14 @@ Make it through the rapids and the river carries you out to sea, onto a small ro
 - **Dinghy:** patch it and carve oars from driftwood, then row through the reef to the ship.
 - Fresh water comes only from the spring in the cliffs. The sea is too salty to drink.
 
+## Level 3: Storm at Sea
+The ship that picked you up sails into a storm and the crew are swept overboard. Each stage has to be finished before the next one unlocks.
+1. **Stop the leak:** the hold floods steadily, and the gauge is shown on the map. Get a hammer from the carpenter's chest, pry 4 nails from the cargo crates, cut canvas from the torn spare sail, nail it over the leak, then work the bilge pump until the hold is dry. If the hold fills completely, you lose a life.
+2. **Restore the rigging:** splice the two snapped ropes using rope from the locker and the cook's knife, free the jammed pulley with oil from the lamp store, then raise the storm sail.
+3. **Steer for home:** find the captain's chart and a compass in the sea chest, set the course at the wheel, then steer through the reef in the storm.
+
+The deck lurches and throws you about, and lightning flashes. Wading in a flooded hold and seasickness drain Energy faster. Eat stew from the galley (once a day), drink from the barrel and sleep in a hammock, but an open leak floods the hold while you sleep.
+
 ## Run locally
 ```
 npm install

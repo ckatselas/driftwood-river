@@ -98,3 +98,49 @@ export const L2_NAMES = {
   Z: 'A WRECKED SHIP STUCK ON THE REEF', G: 'AN OLD DINGHY, HOLED AND UPTURNED', X: 'THE LIGHTHOUSE DOOR',
   x: 'THE LIGHTHOUSE LAMP ROOM', q: 'A SPRING TRICKLING FROM THE CLIFF', P: 'A PALM TREE', R: 'A BOULDER', B: 'A BUSH OF UNFAMILIAR PURPLE BERRIES',
 };
+
+// ===================================================================
+// LEVEL 3 — storm at sea, aboard the ship (20 x 20, bow at the top)
+//  #  deck planks   ~  hold floor (floods)  |  hull / rail / bulkhead
+//  h  hatch ladder  A  mainmast             y  jammed pulley block
+//  Q  snapped rope  N  torn spare sail      J  galley stove
+//  e  water barrel  l  lamp store           z  hammock
+//  m  captain's desk E ship's wheel         U  cargo crate (nails)
+//  j  carpenter's chest  O  rope locker     i  sailor's sea chest
+//  I  the leak      M  bilge pump
+const MAP3 = [
+  'SSSSSSSSSSSSSSSSSSSS',
+  'SSSSSSSS|##|SSSSSSSS',
+  'SSSSSS|##Q###|SSSSSS',
+  'SSSSS|########|SSSSS',
+  'SSS|#N########J#|SSS',
+  'SSS|##########e#|SSS',
+  'SSS|############|SSS',
+  'SSS|######Ay####|SSS',
+  'SSS|##########Q#|SSS',
+  'SSS|l###########|SSS',
+  'SSS|###########z|SSS',
+  'SSS|#m####E#####|SSS',
+  'SSS||||||h|||||||SSS',
+  'SSS|~~U~~~~~~j~~|SSS',
+  'SSS|~~~~~~~~~~~O|SSS',
+  'SSS|I~~~~~~~~~~~|SSS',
+  'SSS|~~~~~~~~~~M~|SSS',
+  'SSS|~~~U~~~i~~~~|SSS',
+  'SSSS||||||||||||SSSS',
+  'SSSSSSSSSSSSSSSSSSSS',
+];
+export function buildWorld3() { return MAP3.map(r => r.split('')); }
+export const L3 = {
+  START: { x: 9, y: 6 },
+  HOLD_TOP: 13, HOLD_BOTTOM: 17,
+  RESPAWN: { x: 9, y: 10 },        // where you come to after a failed run
+};
+export const L3_NAMES = {
+  '#': 'THE STORM-SOAKED DECK', '~': 'THE FLOOR OF THE HOLD', '|': 'THE SHIP\'S HULL', h: 'THE HATCH TO THE HOLD',
+  A: 'THE MAINMAST', y: 'A JAMMED PULLEY BLOCK', Q: 'A SNAPPED RIGGING ROPE', N: 'A TORN SPARE SAIL',
+  J: 'THE GALLEY STOVE', e: 'A WATER BARREL', l: 'THE LAMP STORE', z: 'A SAILOR\'S HAMMOCK',
+  m: 'THE CAPTAIN\'S DESK', E: 'THE SHIP\'S WHEEL', U: 'A CARGO CRATE', j: 'THE CARPENTER\'S CHEST',
+  O: 'THE ROPE LOCKER', i: 'A SAILOR\'S SEA CHEST', I: 'A LEAK! SEAWATER SPRAYS THROUGH A SPLIT PLANK', M: 'THE BILGE PUMP',
+  S: 'THE STORMY SEA',
+};
