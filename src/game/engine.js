@@ -1969,7 +1969,19 @@ export class Game {
       case '_': G('w'); S('looselogs'); break;
       case 'H': G('cavefloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
       // ---- level 4 (inside the whale)
-      case 'n': G('tongue'); break;
+      case 'n': {
+        G('tongue');
+        // the groove down the middle of the tongue, and darker edges where it meets the cheek
+        if (wy === 9) { b.fillStyle = PAL[C.red]; b.fillRect(x, y + 12, 16, 2); b.fillStyle = PAL[C.purple]; b.fillRect(x, y + 14, 16, 2); }
+        if (wy === 10) { b.fillStyle = PAL[C.purple]; b.fillRect(x, y, 16, 2); b.fillStyle = PAL[C.red]; b.fillRect(x, y + 2, 16, 2); }
+        const edge = (t) => t === 'v' || t === '^' || t === '+' || t === '%' || t === '&';
+        const up = this.tileAt(wx, wy - 1), dn = this.tileAt(wx, wy + 1), lf = this.tileAt(wx - 1, wy);
+        b.fillStyle = PAL[C.red];
+        if (edge(up)) b.fillRect(x, y, 16, 2);
+        if (edge(dn)) b.fillRect(x, y + 14, 16, 2);
+        if (edge(lf)) b.fillRect(x, y, 2, 16);
+        break;
+      }
       case 'v': G('cheek'); break;
       case '^': G('flesh'); break;
       case '+': G('baleen'); break;
@@ -1994,7 +2006,13 @@ export class Game {
       case '$': G('tongue'); S('sailpile'); break;
       case '<': G('tongue'); S('rope'); break;
       case ':': G('tongue'); S(this.flags.crate2 ? 'crateOpen' : 'crate'); break;
-      case 'a': G('tongue'); S('spar'); break;
+      case 'a': {
+        G('tongue');
+        b.fillStyle = PAL[C.black]; b.globalAlpha = 0.35; b.fillRect(x + 2, y + 12, 14, 3); b.globalAlpha = 1; // shadow
+        S('spar');
+        if (Math.floor(this.time * 3 + wx) % 3 === 0) { b.fillStyle = PAL[C.white]; b.fillRect(x + 4, y + 6, 2, 2); b.fillRect(x + 3, y + 7, 4, 1); }
+        break;
+      }
       case ';': G('tongue'); S('fish'); break;
       case '9': G('tongue'); S('bench'); break;
       case '7': {
