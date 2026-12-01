@@ -9,7 +9,13 @@ import {
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
 const W = 320;
-const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
+const VIEW_Y = 16, VIEW_H = SH * TILE; // 320
+// the map view is zoomed: it shows ZOOM_SRC world pixels across, scaled up 1.5x.
+// The internal buffer is drawn at 2x, so 1.5x lands on exact whole pixels (3 per world pixel).
+const ZOOM = 1.5;
+const ZOOM_SRC = 213;                 // world pixels visible across (and down)
+const ZOOM_DST = ZOOM_SRC * ZOOM;     // 319.5 logical pixels on screen
+const RES = 2;                        // internal resolution multiplier
 const SAVE_KEY = 'driftwood-river-v6';
 const MAX_LIVES = 3;
 const PROGRESS_KEY = 'driftwood-river-progress'; // highest level completed (kept across new games)
@@ -67,6 +73,10 @@ export class Game {
     this.pressed = null; // label of a button flashed as pressed
     this.pressedT = 0;
     this.pointers = new Map();
+    this.mapBuf = document.createElement('canvas');
+    this.mapBuf.width = SW * TILE; this.mapBuf.height = SH * TILE;
+    this.mapCtx = this.mapBuf.getContext('2d');
+    this.camX = 0; this.camY = 0; this.panX = 0; this.panY = 0; this.drag = null;
     this.messages = [];
     this.shake = 0;
     this.paused = false;
@@ -94,7 +104,7 @@ export class Game {
     }
     this.scale = Math.min(aw / this.CW, ah / this.H);
     const dpr = window.devicePixelRatio || 1;
-    this.buf.width = this.CW; this.buf.height = this.H;
+    this.buf.width = this.CW * RES; this.buf.height = this.H * RES;
     this.canvas.style.width = Math.floor(this.CW * this.scale) + 'px';
     this.canvas.style.height = Math.floor(this.H * this.scale) + 'px';
     this.canvas.width = Math.floor(this.CW * this.scale * dpr);
@@ -123,14 +133,33 @@ export class Game {
       unlockAudio();
       const p = toLogical(e);
       this.pointers.set(e.pointerId, p);
+      if (this.mode === 'play' && !this.drag && p.x < W && p.y >= VIEW_Y && p.y < VIEW_Y + VIEW_H) {
+        // could be a tap (walk) or a drag (look around) - decide on release
+        this.drag = { id: e.pointerId, x: p.x, y: p.y, panX: this.panX, panY: this.panY, moved: false };
+        return;
+      }
       this.handleTap(p.x, p.y, e.pointerId);
     };
     this.onMove = (e) => {
       if (!this.pointers.has(e.pointerId)) return;
       e.preventDefault();
-      this.pointers.set(e.pointerId, toLogical(e));
+      const p = toLogical(e);
+      this.pointers.set(e.pointerId, p);
+      const d = this.drag;
+      if (d && d.id === e.pointerId) {
+        const dx = p.x - d.x, dy = p.y - d.y;
+        if (!d.moved && Math.hypot(dx, dy) > 6) d.moved = true;
+        if (d.moved) { this.panX = d.panX - dx / ZOOM; this.panY = d.panY - dy / ZOOM; }
+      }
     };
-    this.onUp = (e) => { this.pointers.delete(e.pointerId); };
+    this.onUp = (e) => {
+      this.pointers.delete(e.pointerId);
+      const d = this.drag;
+      if (d && d.id === e.pointerId) {
+        this.drag = null;
+        if (!d.moved && this.mode === 'play') this.handleTap(d.x, d.y, e.pointerId);
+      }
+    };
     this.canvas.addEventListener('pointerdown', this.onDown);
     this.canvas.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
@@ -353,9 +382,24 @@ export class Game {
     if (this.mode === 'play' && y >= VIEW_Y && y < VIEW_Y + VIEW_H && x < W) this.tapView(x, y - VIEW_Y);
   }
 
+  // camera: keeps the castaway centred, plus any panning the player has dragged in
+  updateCamera(dt, snap = false) {
+    const p = this.player, maxC = SW * TILE - ZOOM_SRC;
+    const baseX = p.px + 8 - ZOOM_SRC / 2, baseY = p.py + 8 - ZOOM_SRC / 2;
+    const tx = clamp(baseX + this.panX, 0, maxC), ty = clamp(baseY + this.panY, 0, maxC);
+    if (!this.drag) { this.panX = tx - baseX; this.panY = ty - baseY; } // don't let panning wind up past the edges
+    if (snap || Math.abs(tx - this.camX) > ZOOM_SRC || Math.abs(ty - this.camY) > ZOOM_SRC || this.drag) { this.camX = tx; this.camY = ty; }
+    else { const k = Math.min(1, dt * 10); this.camX += (tx - this.camX) * k; this.camY += (ty - this.camY) * k; }
+  }
+
+  // tap on the map in screen coordinates (relative to the view's top-left)
   tapView(vx, vy) {
+    const wx = Math.round(this.camX) + vx / ZOOM, wy = Math.round(this.camY) + vy / ZOOM;
+    this.tapTile(Math.floor(wx / TILE), Math.floor(wy / TILE));
+  }
+
+  tapTile(tx, ty) {
     const p = this.player;
-    const tx = Math.floor(vx / TILE), ty = Math.floor(vy / TILE);
     const t = this.tileAt(tx, ty);
     if (t === null) return;
     if (CAVE_TILES.has(t) && !this.count('TORCH')) { sfx.error(); this.say("IT'S PITCH BLACK IN THERE."); return; }
@@ -363,7 +407,7 @@ export class Game {
     if (this.isWalk(t)) {
       this.focus = null;
       const path = this.findPath(p.x, p.y, (x, y) => x === tx && y === ty);
-      if (path) { p.path = path; sfx.blip(); } else { sfx.error(); this.say("YOU CAN'T GET THERE FROM HERE."); }
+      if (path) { p.path = path; this.panX = 0; this.panY = 0; sfx.blip(); } else { sfx.error(); this.say("YOU CAN'T GET THERE FROM HERE."); }
       return;
     }
 
@@ -1354,6 +1398,7 @@ export class Game {
     else if (document.body.style.background !== BORDER) document.body.style.background = BORDER;
 
     if (this.mode === 'play') {
+      this.updateCamera(dt);
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
       if (this.level === 2) this.updateTide(dt);
       if (this.level === 3) this.updateStorm(dt);
@@ -1534,6 +1579,7 @@ export class Game {
   // ---------------------------------------------------------------- render
   render() {
     const b = this.b;
+    b.setTransform(RES, 0, 0, RES, 0, 0);
     b.imageSmoothingEnabled = false;
     b.fillStyle = PAL[C.blue];
     b.fillRect(0, 0, this.CW, this.H);
@@ -1707,16 +1753,20 @@ export class Game {
 
   // ---------- play
   renderPlay() {
-    const b = this.b;
+    const screen = this.b;
     this.statusBar();
-    const { sx, sy } = this.screenOf();
     const g = this.grid();
-    const ox0 = sx * SW, oy0 = sy * SH;
+    const ox0 = 0, oy0 = 0;
     const shx = this.shake > 0 ? Math.round((Math.random() - 0.5) * 6) : 0;
     const shy = this.shake > 0 ? Math.round((Math.random() - 0.5) * 4) : 0;
+    // draw the whole world into the map buffer...
+    const b = this.mapCtx;
+    this.b = b;
+    this.rightCaption = null;
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.imageSmoothingEnabled = false;
+    b.fillStyle = PAL[C.black]; b.fillRect(0, 0, SW * TILE, SH * TILE);
     b.save();
-    b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
-    b.translate(shx, VIEW_Y + shy);
     const wf = this.frame % 8;
     for (let ty = 0; ty < SH; ty++) {
       for (let tx = 0; tx < SW; tx++) {
@@ -1757,17 +1807,40 @@ export class Game {
     this.caveDarkness(p.px + 8, p.py + 8);
     b.restore();
 
+    // ...then show the zoomed-in part around the castaway
+    this.b = screen;
+    if (this.drag === null && this.camX === 0 && this.camY === 0 && (p.px || p.py)) this.updateCamera(0, true);
+    const cx = Math.round(this.camX), cy = Math.round(this.camY);
+    screen.fillStyle = PAL[C.black]; screen.fillRect(0, VIEW_Y, W, VIEW_H);
+    screen.drawImage(this.mapBuf, cx, cy, ZOOM_SRC, ZOOM_SRC, shx, VIEW_Y + shy, ZOOM_DST, ZOOM_DST);
+    {
+      const b = screen;
+      if (this.rightCaption) {
+        const { txt, col } = this.rightCaption, w = txt.length * CHAR_W + 6;
+        b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_Y + VIEW_H - 9, w, 9);
+        drawText(b, txt, W - w + 3, VIEW_Y + VIEW_H - 8, PAL[col], 1);
+      }
+      // little arrows show there is more map to scroll to
+      const maxC = SW * TILE - ZOOM_SRC, a = Math.floor(this.time * 2) % 2 ? C.white : C.lgrey;
+      b.fillStyle = PAL[a];
+      if (cx > 2) { b.fillRect(2, VIEW_Y + VIEW_H / 2 - 3, 2, 6); b.fillRect(0, VIEW_Y + VIEW_H / 2 - 1, 2, 2); }
+      if (cx < maxC - 2) { b.fillRect(W - 4, VIEW_Y + VIEW_H / 2 - 3, 2, 6); b.fillRect(W - 2, VIEW_Y + VIEW_H / 2 - 1, 2, 2); }
+      if (cy > 2) { b.fillRect(W / 2 - 3, VIEW_Y + 2, 6, 2); b.fillRect(W / 2 - 1, VIEW_Y, 2, 2); }
+      if (cy < maxC - 2) { b.fillRect(W / 2 - 3, VIEW_Y + VIEW_H - 12, 6, 2); b.fillRect(W / 2 - 1, VIEW_Y + VIEW_H - 10, 2, 2); }
+    }
+    const b2 = screen;
+
     // dawn fade after resting
     if (this.fade > 0) {
-      b.globalAlpha = clamp(this.fade / 1.6, 0, 1);
-      b.fillStyle = PAL[C.black]; b.fillRect(0, VIEW_Y, W, VIEW_H);
-      b.globalAlpha = 1;
+      b2.globalAlpha = clamp(this.fade / 1.6, 0, 1);
+      b2.fillStyle = PAL[C.black]; b2.fillRect(0, VIEW_Y, W, VIEW_H);
+      b2.globalAlpha = 1;
     }
     // location caption
     const poisoned = this.poison > 0;
     const where = poisoned ? 'POISONED!' : this.placeName();
-    b.fillStyle = PAL[C.black]; b.fillRect(0, VIEW_Y + VIEW_H - 9, where.length * CHAR_W + 6, 9);
-    drawText(b, where, 3, VIEW_Y + VIEW_H - 8, PAL[poisoned ? (Math.floor(this.time * 4) % 2 ? C.lred : C.purple) : C.yellow], 1);
+    b2.fillStyle = PAL[C.black]; b2.fillRect(0, VIEW_Y + VIEW_H - 9, where.length * CHAR_W + 6, 9);
+    drawText(b2, where, 3, VIEW_Y + VIEW_H - 8, PAL[poisoned ? (Math.floor(this.time * 4) % 2 ? C.lred : C.purple) : C.yellow], 1);
 
     this.messagePanel();
     this.inventoryPanel();
@@ -1826,8 +1899,7 @@ export class Game {
     const txt = 'GULP IN ' + t;
     const col = t <= GULP_WARN ? (Math.floor(this.time * 4) % 2 ? C.lred : C.yellow) : this.flags.wedged ? C.lgreen : C.lgrey;
     const w = txt.length * CHAR_W + 6;
-    b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_H - 9, w, 9);
-    drawText(b, txt, W - w + 3, VIEW_H - 8, PAL[col], 1);
+    this.rightCaption = { txt, col };
   }
 
   drawLevel3Extras() {
@@ -1848,8 +1920,7 @@ export class Game {
     const txt = f <= 0 ? 'HOLD: DRY' : 'HOLD: ' + f + '% FLOODED';
     const col = f <= 0 ? C.lgreen : f > 70 ? (Math.floor(this.time * 4) % 2 ? C.lred : C.yellow) : this.flags.leakPatched ? C.lblue : C.yellow;
     const w = txt.length * CHAR_W + 6;
-    b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_H - 9, w, 9);
-    drawText(b, txt, W - w + 3, VIEW_H - 8, PAL[col], 1);
+    this.rightCaption = { txt, col };
     this.drawRain(0, VIEW_H);
     if (this.bolt > 0) { b.globalAlpha = 0.55; b.fillStyle = PAL[C.white]; b.fillRect(0, 0, W, VIEW_H); b.globalAlpha = 1; }
   }
@@ -1888,8 +1959,7 @@ export class Game {
     const txt = 'TIDE: ' + ph.toUpperCase() + ' ' + Math.ceil(left);
     const col = ph === 'low' ? (left < 10 && Math.floor(this.time * 4) % 2 ? C.yellow : C.lgreen) : ph === 'rising' ? (Math.floor(this.time * 4) % 2 ? C.lred : C.yellow) : C.lblue;
     const w = txt.length * CHAR_W + 6;
-    b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_H - 9, w, 9);
-    drawText(b, txt, W - w + 3, VIEW_H - 8, PAL[col], 1);
+    this.rightCaption = { txt, col };
   }
 
   placeName() {

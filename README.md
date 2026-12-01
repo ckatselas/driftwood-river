@@ -4,6 +4,7 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 
 ## How to play
 - **Tap the map** to walk, or tap an object (a tree, bush, wreck or cave) to walk up to it.
+- The map view is zoomed in and follows you. **Drag** to look around, and walking snaps it back. Small arrows at the edges show where there's more map.
 - **The buttons under the map change with where you're standing.** They're your actions.
 - Watch two meters. **Health** falls as you work and go hungry, and comes back when you eat berries or cooked fish. **Energy** drains with hard work and refills when you sleep at a lit fire.
 - When Energy gets low you're warned. Below 20 you're too tired for heavy jobs (chopping trees, fishing, laying or repairing logs, carving), but you can still snap saplings, cut vines and eat.
