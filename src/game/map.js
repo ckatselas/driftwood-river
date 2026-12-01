@@ -144,3 +144,51 @@ export const L3_NAMES = {
   O: 'THE ROPE LOCKER', i: 'A SAILOR\'S SEA CHEST', I: 'A LEAK! SEAWATER SPRAYS THROUGH A SPLIT PLANK', M: 'THE BILGE PUMP',
   S: 'THE STORMY SEA',
 };
+
+// ===================================================================
+// LEVEL 4 — inside the whale's mouth (20 x 20). Teeth (baleen) on the left,
+// the throat on the right, the blowhole up in the roof.
+//  ^  roof / jaw flesh   +  baleen        n  tongue        v  cheek (dry)
+//  %  throat (danger)    @  blowhole      0  glowing plankton pool
+//  >  lamp crate         4  leaking oil barrel   6  water barrel
+//  -  galley sack        $  canvas heap   <  rope tangle   :  broken crate
+//  a  broken spar        9  workbench (glider build site)
+//  7  gap between the jaws (wedge a spar here)   &  dry cheek (sleep)
+//  ;  a fish flopping on the tongue
+const MAP4 = [
+  '^^^^^^^^^@@^^^^^^^^^',
+  '+vvvvvvvvvvvvvvvv^^^',
+  '+vvnnnnnnnnnnnnnv^^^',
+  '+v0nnnnnnnnnnn>nv^^^',
+  '+vnnnnn$nnnnnnnnv^^^',
+  '+vnnnnannnnnnnnnv^^^',
+  '+vnnnnnnnnnnannnv^^^',
+  '+vnnnnnnnnnnnnnnn%%%',
+  '+vnnnnnnnnnnnnnnn%%%',
+  '+vnnnn-nnnnnnnnn7%%%',
+  '+vnnnnnnnnnnnnnnn%%%',
+  '+vnnnnnnnnnn<nnnn%%%',
+  '+vnnnannnnnnnnnnn%%%',
+  '+vnnnnnnnnnnnannnv^^',
+  '+vnnnnnnnn:nnnnnv^^^',
+  '+v6nnnn9nnnnnnnnv^^^',
+  '+vnnnnnnnnnn4nnnv^^^',
+  '+v&nnnnnannnnnnvv^^^',
+  '+vvvvvvvvvvvvvvvv^^^',
+  '^^^^^^^^^^^^^^^^^^^^',
+];
+export function buildWorld4() { return MAP4.map(r => r.split('')); }
+export const L4 = {
+  START: { x: 8, y: 8 },
+  CHEEK: { x: 3, y: 17 },          // where you crawl back to
+  BENCH: { x: 7, y: 15 },          // glider build site
+  BLOWHOLE: { x: 9, y: 0 },
+  SPARS: 3,
+};
+export const L4_NAMES = {
+  '^': 'THE ROOF OF THE WHALE\'S MOUTH', '+': 'A WALL OF BALEEN - THE WHALE\'S CLOSED MOUTH', n: 'THE WHALE\'S SLIPPERY TONGUE',
+  v: 'THE DRY INNER CHEEK', '%': 'THE THROAT - A DARK, SUCKING TUNNEL', '@': 'THE BLOWHOLE, HIGH ABOVE', '0': 'A POOL OF GLOWING PLANKTON',
+  '>': 'A LAMP CRATE FROM THE SHIP', 4: 'A CRACKED BARREL OF LAMP OIL', 6: 'A BARREL OF FRESH WATER', '-': 'A SACK FROM THE GALLEY',
+  $: 'A HEAP OF SAIL CANVAS', '<': 'A TANGLE OF ROPE', ':': 'A BROKEN CRATE', a: 'A BROKEN SPAR FROM THE SHIP\'S MASTS',
+  9: 'A FLAT, DRY SPOT - GOOD FOR BUILDING', 7: 'THE GAP WHERE THE JAWS HINGE', '&': 'A DRY FOLD IN THE CHEEK', ';': 'A FISH FLOPPING ON THE TONGUE',
+};

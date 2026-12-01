@@ -42,6 +42,15 @@ The ship that picked you up sails into a storm and the crew are swept overboard.
 
 The deck lurches and throws you about, and lightning flashes. Wading in a flooded hold and seasickness drain Energy faster. Eat stew from the galley (once a day), drink from the barrel and sleep in a hammock, but an open leak floods the hold while you sleep.
 
+## Level 4: Inside the Whale
+Just as you reach the harbour, a giant whale rises and swallows the ship whole. You wake up in the dark inside its mouth. Each stage unlocks the next.
+1. **Light:** fill the lantern from the leaking oil barrel and light it with your flint, or scoop glowing plankton into a jar. The jar is dimmer but never runs out.
+2. **Stop the gulps:** every 40 seconds the whale gulps, and the tongue drags you towards the throat. Get swallowed and you lose Health. Wedge a spar where the jaws hinge to stop it.
+3. **Build a glider** on the dry flat spot: lay 3 spars, lash the frame with rope, stretch 2 canvas wings, then carve a rudder from a plank.
+4. **Make it sneeze:** stand under the blowhole and burn pepper (with your flint), or tickle the roof with frayed rope.
+- **Finale:** the spout blasts you out of the blowhole. Glide down to the beach, dodging gulls and gusts. If you crash, the whale scoops you up again and the glider needs a spar to repair.
+- Each gulp washes in fish and spars. You can cook fish over the lantern, drink from the water barrel and sleep in the dry fold of the cheek.
+
 ## Run locally
 ```
 npm install

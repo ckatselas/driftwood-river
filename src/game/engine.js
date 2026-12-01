@@ -4,7 +4,7 @@ import { initArt, sprite, groundTile, hash, TILE } from './art.js';
 import {
   buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
   BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, CROSSING_ROW, CROSSING_X0, CROSSING_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
-  buildWorld2, L2, L2_NAMES, buildWorld3, L3, L3_NAMES,
+  buildWorld2, L2, L2_NAMES, buildWorld3, L3, L3_NAMES, buildWorld4, L4, L4_NAMES,
 } from './map.js';
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
@@ -19,7 +19,7 @@ const DRINK_RESET = 40;
 const DROWN_CHANCE = 0.3;
 const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
 const TIRED_WARN = 32;        // warn the player when energy drops below this
-const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT', 'PRY OFF PLANKS', 'REPAIR A STAIR', 'CARVE OARS', 'PATCH THE DINGHY', 'PRY NAILS', 'PATCH THE LEAK', 'WORK THE PUMP', 'SPLICE THE ROPE', 'RAISE THE STORM SAIL'];
+const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT', 'PRY OFF PLANKS', 'REPAIR A STAIR', 'CARVE OARS', 'PATCH THE DINGHY', 'PRY NAILS', 'PATCH THE LEAK', 'WORK THE PUMP', 'SPLICE THE ROPE', 'RAISE THE STORM SAIL', 'WEDGE A SPAR', 'LAY A SPAR', 'LASH THE FRAME', 'CARVE AND FIT', 'REPAIR THE GLIDER'];
 const RAFT_LOGS = 6;
 const POISON_CHANCE = 0.8;    // level 2 island berries
 const POISON_TICKS = 5;       // how many times the poison bites
@@ -27,7 +27,10 @@ const POISON_EVERY = 4;       // seconds between bites
 const POISON_DMG = 4;         // health lost per bite
 const RIVER_LEN = 4200;       // rapids length (shorter than before)
 const SEA_LEN = 3400;
-const STORM_LEN = 3800;       // steering the ship home
+const STORM_LEN = 3800;
+const SKY_LEN = 3200;         // gliding down to the shore
+const GULP_EVERY = 40;        // seconds between the whale's gulps
+const GULP_WARN = 8;       // steering the ship home
 const FLOOD_RATE = 0.9;       // % per second while the leak is open
 const PUMP_AMOUNT = 18;       // % removed per pump         // rowing out to the ship
 // tide cycle (seconds of play): low -> rising -> high -> falling
@@ -40,7 +43,7 @@ const FIRE_MAX = 300;
 const FIRE_NIGHT = 70;        // fuel a night's sleep uses up
 const FIRE_LOW = 25;          // warn when fuel drops below this
 // how heavy each item is to carry (logs dominate)
-const WEIGHT = { CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const WEIGHT = { SPAR: 1, LANTERN: 0.3, 'LIT LANTERN': 0.3, JAR: 0.1, 'GLOW JAR': 0.2, PEPPER: 0.05, 'FRAYED ROPE': 0.2, CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -212,9 +215,9 @@ export class Game {
   firstOpenLevel() {
     // preview builds can unlock a level straight away
     const preview = typeof __START_LEVEL__ !== 'undefined' ? __START_LEVEL__ : 0;
-    return Math.min(3, Math.max(preview, this.completedLevel() + 1));
+    return Math.min(4, Math.max(preview, this.completedLevel() + 1));
   }
-  startPos() { return this.level === 3 ? L3.RESPAWN : this.level === 2 ? L2.START : START; }
+  startPos() { return this.level === 4 ? L4.CHEEK : this.level === 3 ? L3.RESPAWN : this.level === 2 ? L2.START : START; }
   // start a brand new game at a given level
   startAt(level) {
     this.newGame();
@@ -263,11 +266,12 @@ export class Game {
 
   grid() { return this.world; }
   isWalk(t) {
+    if (this.level === 4) return t === 'n' || t === 'v';
     if (this.level === 3) return t === '#' || t === '~' || t === 'h';
     if (t === 't') return this.level === 2 && !this.tideFlooded();
     return walkable(t) || (t === 'c' && this.count('TORCH') > 0);
   }
-  nameOf(t) { return (this.level === 3 && L3_NAMES[t]) || (this.level === 2 && L2_NAMES[t]) || NAMES[t]; }
+  nameOf(t) { return (this.level === 4 && L4_NAMES[t]) || (this.level === 3 && L3_NAMES[t]) || (this.level === 2 && L2_NAMES[t]) || NAMES[t]; }
   floodedRows() { return this.level === 3 ? Math.round(clamp(this.flood, 0, 100) / 100 * (L3.HOLD_BOTTOM - L3.HOLD_TOP + 1)) : 0; }
   isFloodedTile(x, y) { return this.level === 3 && this.world[y] && this.world[y][x] === '~' && y > L3.HOLD_BOTTOM - this.floodedRows(); }
   kindling() { return this.level === 2 ? 'DRIFTWOOD' : 'STICK'; }
@@ -662,6 +666,84 @@ export class Game {
             why: !this.flags.lamp ? 'THERE IS NO SHIP TO ROW TO. YOU NEED TO SIGNAL ONE FIRST.' : 'YOU NEED OARS TO ROW.',
             fn: () => this.startRowing() });
           break;
+        // ---------------- level 4: inside the whale
+        case '>':
+          if (!this.flags.crate) push({ label: 'OPEN THE LAMP CRATE', fn: work(2, () => { this.flags.crate = true; this.give('LANTERN'); sfx.pickup(); this.say('A SHIP\'S LANTERN - BUT ITS OIL HAS ALL LEAKED OUT.'); }) });
+          break;
+        case '4':
+          if (!this.flags.oil) push({ label: 'FILL A FLASK WITH OIL', fn: work(1, () => { this.flags.oil = true; this.give('OIL FLASK'); sfx.splash(); this.say('YOU CATCH THE DRIPPING LAMP OIL IN A FLASK.'); }) });
+          break;
+        case '-':
+          if (!this.flags.sack) push({ label: 'SEARCH THE GALLEY SACK', fn: work(1, () => {
+            this.flags.sack = true; this.give('JAR'); this.give('PEPPER', 3); this.give("SHIP'S BISCUITS", 2); sfx.pickup();
+            this.say("AN EMPTY JAR, THREE TWISTS OF PEPPER AND TWO TINS OF SHIP'S BISCUITS.");
+          }) });
+          break;
+        case '0':
+          if (this.count('JAR')) push({ label: 'SCOOP UP GLOWING PLANKTON', fn: work(1, () => {
+            this.give('JAR', -1); this.give('GLOW JAR'); sfx.pickup(); this.say('THE JAR GLOWS A SOFT GREEN. NOT BRIGHT, BUT IT WILL NEVER RUN OUT.'); this.checkStage1();
+          }) });
+          break;
+        case '6':
+          push({ label: 'DRINK (+' + this.drinkGain + ')', fn: () => this.drink() });
+          break;
+        case '&':
+          push({ label: 'SLEEP IN THE DRY CHEEK', fn: () => this.rest() });
+          break;
+        case '$':
+          if (!this.flags.canvas) push({ label: 'PULL OUT THE CANVAS', fn: work(3, () => { this.flags.canvas = true; this.world[y][x] = 'n'; this.give('CANVAS', 2); sfx.pickup(); this.say('TWO GOOD SHEETS OF SAILCLOTH. WINGS, PERHAPS?'); }) });
+          break;
+        case '<':
+          if (!this.flags.rope) push({ label: 'UNTANGLE THE ROPE', fn: work(3, () => { this.flags.rope = true; this.world[y][x] = 'n'; this.give('ROPE COIL'); this.give('FRAYED ROPE'); sfx.pickup(); this.say('A GOOD COIL OF ROPE, AND A FRAYED, FEATHERY END.'); }) });
+          break;
+        case ':':
+          if (!this.flags.crate2) push({ label: 'PRY A PLANK FROM THE CRATE', enabled: this.count('HATCHET') > 0, why: 'YOU NEED A TOOL TO PRY IT LOOSE.',
+            fn: work(4, () => { this.flags.crate2 = true; this.give('PLANK'); sfx.chop(); this.say('ONE SMOOTH PLANK. THE RIGHT SHAPE FOR A RUDDER.'); }) });
+          break;
+        case 'a':
+          push({ label: 'PICK UP THE SPAR', fn: work(2, () => { this.world[y][x] = 'n'; this.give('SPAR'); sfx.pickup(); this.say('A LENGTH OF BROKEN MAST. HEAVY! YOU HAVE ' + this.count('SPAR') + '.'); }) });
+          break;
+        case ';':
+          push({ label: 'GRAB THE FISH', fn: () => { this.actions++; this.world[y][x] = 'n'; this.give('RAW FISH'); sfx.pickup(); this.say('GOT IT! A FISH THE WHALE MISSED.'); this.save(); } });
+          break;
+        case '7':
+          if (!this.flags.wedged) push(this.gate(2, { label: 'WEDGE A SPAR IN THE JAWS', enabled: this.count('SPAR') > 0, why: 'YOU NEED A STRONG SPAR TO PROP THE JAWS.',
+            fn: work(10, () => {
+              this.give('SPAR', -1); this.flags.wedged = true; this.flags.stage = 3; sfx.build(); this.shake = 0.4;
+              this.say('YOU JAM A SPAR UPRIGHT BETWEEN TONGUE AND PALATE. THE WHALE CAN NO LONGER GULP YOU DOWN!');
+            }) }));
+          break;
+        case '9': {
+          const f = this.flags;
+          if (!f.glider) {
+            if (f.spars < L4.SPARS) push(this.gate(3, { label: 'LAY A SPAR (' + f.spars + '/' + L4.SPARS + ')', enabled: this.count('SPAR') > 0, why: 'THE GLIDER FRAME NEEDS ' + (L4.SPARS - f.spars) + ' MORE SPARS. MORE WASH IN WITH THE GULPS.',
+              fn: work(5, () => { this.give('SPAR', -1); f.spars++; sfx.build(); this.say(f.spars < L4.SPARS ? 'YOU LAY A SPAR. ' + f.spars + ' OF ' + L4.SPARS + '.' : 'THE THREE SPARS FORM A TRIANGLE. NOW LASH THEM TOGETHER.'); }) }));
+            else if (!f.framed) push(this.gate(3, { label: 'LASH THE FRAME', enabled: this.count('ROPE COIL') > 0, why: 'YOU NEED ROPE TO LASH THE FRAME.',
+              fn: work(6, () => { this.give('ROPE COIL', -1); f.framed = true; sfx.build(); this.say('THE FRAME IS LASHED TIGHT. IT NEEDS WINGS.'); }) }));
+            else if (f.wings < 2) push(this.gate(3, { label: 'STRETCH A WING (' + f.wings + '/2)', enabled: this.count('CANVAS') > 0, why: 'YOU NEED SAILCLOTH FOR THE WINGS.',
+              fn: work(5, () => { this.give('CANVAS', -1); f.wings++; sfx.build(); this.say(f.wings < 2 ? 'ONE WING STRETCHED TAUT.' : 'BOTH WINGS ARE ON. IT NEEDS A RUDDER TO STEER.'); }) }));
+            else push(this.gate(3, { label: 'CARVE AND FIT THE RUDDER', enabled: !!(this.count('PLANK') && this.count('HATCHET')), why: 'YOU NEED A PLANK AND A HATCHET.',
+              fn: work(6, () => {
+                this.give('PLANK', -1); f.rudder = true; f.glider = true; f.stage = 4; sfx.fanfare(); this.shake = 0.3;
+                this.say('THE GLIDER IS FINISHED! NOW... HOW TO GET OUT? THE BLOWHOLE IS RIGHT ABOVE YOU.');
+              }) }));
+          } else if (f.damaged) push({ label: 'REPAIR THE GLIDER', enabled: this.count('SPAR') > 0, why: 'A STRUT SNAPPED. YOU NEED A SPAR TO REPLACE IT.',
+            fn: work(6, () => { this.give('SPAR', -1); f.damaged = false; sfx.build(); this.say('YOU SPLINT THE BROKEN STRUT. THE GLIDER IS READY AGAIN.'); }) });
+          break;
+        }
+        case '@': {
+          const ready = this.flags.glider && !this.flags.damaged;
+          push(this.gate(4, { label: 'BURN PEPPER UNDER THE BLOWHOLE', enabled: !!(ready && this.count('PEPPER') && this.count('FLINT')),
+            why: !ready ? 'THE GLIDER NEEDS REPAIRING FIRST.' : 'YOU NEED PEPPER AND A SPARK.',
+            fn: work(3, () => { this.give('PEPPER', -1); this.sneeze('YOU SPARK THE PEPPER. A CHOKING CLOUD DRIFTS UP THE BLOWHOLE...'); }) }));
+          push(this.gate(4, { label: 'TICKLE THE ROOF WITH ROPE', enabled: !!(ready && this.count('FRAYED ROPE')),
+            why: !ready ? 'THE GLIDER NEEDS REPAIRING FIRST.' : 'YOU NEED SOMETHING FEATHERY.',
+            fn: work(4, () => {
+              if (Math.random() < 0.4) this.sneeze('YOU TICKLE THE ROOF OF ITS MOUTH WITH THE FRAYED ROPE...');
+              else { this.shake = 0.3; this.say('THE WHALE SHUDDERS... BUT HOLDS IT IN. KEEP TRYING!'); }
+            }) }));
+          break;
+        }
         // ---------------- level 3: the ship
         case 'N':
           if (!this.flags.canvas) push({ label: 'CUT CANVAS FROM THE SAIL', enabled: !!(this.count('HATCHET') || this.count('KNIFE')), why: 'YOU NEED A BLADE TO CUT THE CANVAS.',
@@ -759,6 +841,10 @@ export class Game {
     }
 
     if (this.inCave()) push({ label: 'LEAVE THE CAVE', fn: () => this.leaveCave() });
+    if (this.level === 4 && this.count('LANTERN') && this.count('OIL FLASK')) push({ label: 'LIGHT THE LANTERN', enabled: this.count('FLINT') > 0, why: 'YOU NEED A SPARK.',
+      fn: () => { this.actions++; this.give('LANTERN', -1); this.give('OIL FLASK', -1); this.give('LIT LANTERN'); sfx.fire(); this.say('YOU FILL THE LANTERN AND STRIKE THE FLINT. WARM LIGHT FLOODS THE WHALE\'S MOUTH!'); this.checkStage1(); this.save(); } });
+    if (this.level === 4 && this.count('LIT LANTERN') && this.count('RAW FISH')) push({ label: 'COOK FISH OVER THE LANTERN', fn: () => {
+      this.actions++; const n = this.count('RAW FISH'); this.give('RAW FISH', -n); this.give('COOKED FISH', n); sfx.fire(); this.say('YOU HOLD THE FISH OVER THE LANTERN FLAME UNTIL IT SIZZLES.'); this.save(); } });
     if (this.count('COOKED SHELLFISH')) push({ label: 'EAT COOKED SHELLFISH', fn: () => { this.actions++; this.give('COOKED SHELLFISH', -1); this.feed(30); sfx.eat(); this.say('SALTY AND SWEET. DELICIOUS.'); this.save(); } });
     if (this.count("SHIP'S BISCUITS")) push({ label: "EAT SHIP'S BISCUITS", fn: () => { this.actions++; this.give("SHIP'S BISCUITS", -1); this.feed(35); sfx.eat(); this.say('ROCK HARD, BUT FILLING.'); this.save(); } });
     if (this.count('COOKED FISH')) push({ label: 'EAT COOKED FISH', fn: () => { this.actions++; this.give('COOKED FISH', -1); this.feed(40); sfx.eat(); this.say('A HOT MEAL! YOUR ENERGY SOARS.'); this.save(); } });
@@ -835,6 +921,7 @@ export class Game {
   }
 
   hint() {
+    if (this.level === 4) return this.hint4();
     if (this.level === 3) return this.hint3();
     if (this.level === 2) return this.hint2();
     const f = this.flags, n = (i) => this.count(i), raft = this.raft;
@@ -870,6 +957,27 @@ export class Game {
     if (!f.lamp) return 'CLIMB TO THE LAMP ROOM: FIT THE LENS, FILL IT WITH OIL AND LIGHT THE LAMP.';
     if (!f.patched || !n('OARS')) return 'THE OLD DINGHY ON THE BEACH NEEDS PATCHING, AND YOU WILL NEED OARS. DRIFTWOOD WILL DO FOR BOTH.';
     return 'THE SHIP IS WAITING! ROW OUT FROM THE DINGHY ON THE BEACH.';
+  }
+
+  hint4() {
+    const f = this.flags, n = (i) => this.count(i);
+    if (this.energy < 30) return 'YOUR HEALTH IS LOW. GRAB FISH THAT WASH IN WITH THE GULPS AND COOK THEM OVER A LANTERN, OR EAT BISCUITS.';
+    if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP IN THE DRY FOLD OF THE CHEEK.';
+    if (f.stage === 1) {
+      if (!n('LANTERN') && !n('JAR')) return 'YOU NEED LIGHT. THERE IS A LAMP CRATE IN THE WRECKAGE... AND SOMETHING GLOWING IN A POOL.';
+      if (n('LANTERN') && !n('OIL FLASK')) return 'THE LANTERN IS EMPTY. A CRACKED BARREL IS LEAKING LAMP OIL.';
+      if (n('JAR')) return 'SCOOP GLOWING PLANKTON INTO THE JAR - OR FILL AND LIGHT THE LANTERN.';
+      return 'LIGHT THE LANTERN WITH YOUR FLINT.';
+    }
+    if (f.stage === 2) return n('SPAR') ? 'WEDGE A SPAR IN THE GAP WHERE THE JAWS HINGE, BY THE THROAT.' : 'PICK UP A BROKEN SPAR AND WEDGE IT IN THE JAWS BY THE THROAT.';
+    if (f.stage === 3) {
+      if (f.spars < L4.SPARS) return 'BUILD A GLIDER ON THE FLAT DRY SPOT: LAY 3 SPARS. MORE WASH IN WITH THE GULPS.';
+      if (!f.framed) return 'LASH THE GLIDER FRAME WITH ROPE - UNTANGLE SOME FROM THE WRECKAGE.';
+      if (f.wings < 2) return 'STRETCH CANVAS WINGS OVER THE FRAME. THERE IS A HEAP OF SAILCLOTH.';
+      return 'CARVE A RUDDER FROM A PLANK - TRY THE BROKEN CRATE.';
+    }
+    if (f.damaged) return 'THE GLIDER IS DAMAGED. FIX IT WITH A SPAR, THEN TRY AGAIN.';
+    return 'STAND UNDER THE BLOWHOLE AND MAKE THE WHALE SNEEZE - PEPPER SMOKE, OR A GOOD TICKLE.';
   }
 
   hint3() {
@@ -919,6 +1027,13 @@ export class Game {
       this.player = this.makePlayer('world', L2.START.x, L2.START.y);
       this.say('THE RIVER SWEPT YOU PAST AN EMPTY JETTY AND OUT TO SEA. YOU WASH UP ON A SMALL ROCKY ISLAND WITH A DARK LIGHTHOUSE.');
       this.say('LIGHT THE LIGHTHOUSE TO SIGNAL A SHIP. WATCH THE TIDES!');
+    } else if (to === 4) {
+      this.world = buildWorld4();
+      this.flags = { stage: 1, crate: false, oil: false, sack: false, canvas: false, rope: false, crate2: false, wedged: false, spars: 0, framed: false, wings: 0, rudder: false, glider: false, damaged: false };
+      this.gulpT = GULP_EVERY;
+      this.player = this.makePlayer('world', L4.START.x, L4.START.y);
+      this.say('YOU WAKE IN THE DARK, SOAKED, ON SOMETHING WARM AND SLIMY. THE SHIP IS SMASHED AROUND YOU... YOU ARE INSIDE THE WHALE\'S MOUTH!');
+      this.say('FIND A LIGHT, STOP THE GULPS DRAGGING YOU DOWN, BUILD SOMETHING THAT FLIES - THEN MAKE THE WHALE BLOW YOU OUT.');
     } else {
       this.world = buildWorld3();
       this.flags = { stage: 1, leakPatched: false, crates: {}, chest: false, locker: false, seachest: false, lampstore: false, canvas: false, ropes: 0, pulley: false, sail: false, chart: false, course: false, stewDay: 0 };
@@ -935,16 +1050,56 @@ export class Game {
   // lock an action until an earlier stage of level 3 is complete
   gate(stage, a) {
     if ((this.flags.stage || 1) >= stage) return a;
+    if (this.level === 4) return { ...a, enabled: false, why: [
+      '', '', "IT'S TOO DARK TO WORK. MAKE A LIGHT FIRST.",
+      'EVERY GULP DRAGS YOU TOWARDS THE THROAT. WEDGE THE JAWS FIRST.',
+      'YOU NEED SOMETHING THAT FLIES BEFORE THE WHALE BLOWS. FINISH THE GLIDER FIRST.'][stage] };
     return { ...a, enabled: false, why: stage === 2
       ? 'THE HOLD IS FLOODING! STOP THE LEAK AND PUMP IT DRY BEFORE ANYTHING ELSE.'
       : 'THE SHIP IS WALLOWING WITHOUT A SAIL. FIX THE RIGGING AND RAISE THE STORM SAIL FIRST.' };
   }
 
   checkStage1() {
+    if (this.level === 4 && this.flags.stage === 1 && (this.count('LIT LANTERN') || this.count('GLOW JAR'))) {
+      this.flags.stage = 2; sfx.fanfare();
+      this.say('NOW YOU CAN SEE! A GAP WHERE THE JAWS HINGE, BY THE THROAT... A SPAR WEDGED THERE WOULD STOP THE GULPS.');
+      return;
+    }
     if (this.level === 3 && this.flags.stage === 1 && this.flags.leakPatched && this.flood <= 0) {
       this.flags.stage = 2; sfx.fanfare();
       this.say('THE HOLD IS DRY! NEXT: THE RIGGING. SPLICE THE SNAPPED ROPES, FREE THE PULLEY AND RAISE THE STORM SAIL.');
     }
+  }
+
+  sneeze(msg) {
+    this.say(msg);
+    this.say('AAAH... AAAH... CHOOOO! THE WHALE BLOWS! A WATERSPOUT BLASTS YOU AND THE GLIDER UP THROUGH THE BLOWHOLE!');
+    sfx.timber(); this.shake = 0.8;
+    this.startGlide();
+  }
+
+  startGlide() {
+    this.actions++;
+    this.r = { sea: true, sky: true, dist: 0, len: SKY_LEN, x: 160, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    this.setMode('rapids');
+  }
+
+  wreckGlider() {
+    this.flags.damaged = true;
+    this.player = this.makePlayer('world', L4.CHEEK.x, L4.CHEEK.y);
+    this.setMode('play');
+    this.gulpT = GULP_EVERY;
+    if (Math.random() < DROWN_CHANCE) {
+      this.lives--; sfx.collapse(); this.shake = 0.5;
+      if (this.lives <= 0) { this.say('YOU SINK BENEATH THE WAVES...'); this.gameOver('LOST AT SEA'); return; }
+      this.energy = Math.min(this.energy, 40); this.stamina = Math.min(this.stamina, 30);
+      this.say('YOU NEARLY DROWN BEFORE THE WHALE SCOOPS YOU UP AGAIN. ' + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
+    } else {
+      this.day++;
+      this.energy = Math.min(this.energy, 60); this.stamina = Math.min(this.stamina, 50);
+    }
+    this.say('YOU PLUNGED INTO THE SEA... AND THE WHALE GULPED YOU DOWN AGAIN! THE GLIDER IS DAMAGED - A SPAR WILL FIX IT.');
+    this.save();
   }
 
   startStorm() {
@@ -1032,7 +1187,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) { if (r.storm) this.win(); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.sky) this.win(); else this.levelComplete(true, r.storm ? 4 : r.sea ? 3 : 2); } else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -1083,14 +1238,14 @@ export class Game {
       const sy = RY - (o.wy - r.dist);
       if (!o.hit && Math.abs(sy - RY) < 11 && Math.abs(o.x - r.x) < (o.kind === 'log' ? 14 : 10) + (r.storm ? 6 : 0)) {
         o.hit = true;
-        this.hit(o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
+        this.hit(r.sky ? (o.kind === 'rock' ? 'A GULL CLIPS YOUR WING!' : 'A GUST FLIPS THE GLIDER SIDEWAYS!') : o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
       }
     }
     r.obs = r.obs.filter(o => o.wy > r.dist - 60);
     if (r.dist >= r.len) {
       r.done = 0.001;
       sfx.fanfare();
-      this.say(r.storm ? 'THE CLOUDS PART... HARBOUR LIGHTS! YOU BRING THE SHIP SAFELY HOME!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
+      this.say(r.sky ? 'YOU SKIM THE WAVES AND BUMP DOWN ONTO A SANDY BEACH. SOLID GROUND - AND NO WHALES!' : r.storm ? 'HARBOUR LIGHTS! ...THEN THE SEA BULGES. A GIANT WHALE RISES AND SWALLOWS THE SHIP WHOLE!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
     }
   }
 
@@ -1099,9 +1254,9 @@ export class Game {
     if (r.inv > 0 || r.done) return;
     r.hp--; r.inv = 1.8; this.shake = 0.4; this.flash = 0.25;
     sfx.crash();
-    const boat = r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
+    const boat = r.sky ? 'GLIDER' : r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
     this.say(msg + (r.hp > 0 ? ' THE ' + boat + ' HOLDS... BARELY.' : ''));
-    if (r.hp <= 0) { r.done = 0.001; this.say(r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
+    if (r.hp <= 0) { r.done = 0.001; this.say(r.sky ? 'THE GLIDER FOLDS UP AND YOU PLUMMET TOWARDS THE SEA!' : r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
   }
 
   wreckRaft() {
@@ -1168,7 +1323,7 @@ export class Game {
 
 
   win() {
-    this.markCompleted(3);
+    this.markCompleted(4);
     this.clearSave();
     this.setMode('win');
   }
@@ -1197,6 +1352,7 @@ export class Game {
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
       if (this.level === 2) this.updateTide(dt);
       if (this.level === 3) this.updateStorm(dt);
+      if (this.level === 4) this.updateWhale(dt);
       if (this.poison > 0) {
         this.poisonT -= dt;
         if (this.poisonT <= 0) {
@@ -1224,6 +1380,38 @@ export class Game {
       this.updatePlayer(dt);
     }
     else if (this.mode === 'rapids') this.updateRapids(dt);
+  }
+
+  updateWhale(dt) {
+    const before = this.gulpT;
+    this.gulpT -= dt;
+    if (before > GULP_WARN && this.gulpT <= GULP_WARN) { sfx.error(); this.say(this.flags.wedged ? 'THE WHALE IS ABOUT TO GULP.' : 'THE TONGUE TENSES... THE WHALE IS ABOUT TO GULP! GET AWAY FROM THE THROAT!'); }
+    if (this.gulpT > 0) return;
+    this.gulpT = GULP_EVERY;
+    sfx.timber(); this.shake = 0.6;
+    const p = this.player;
+    if (!this.flags.wedged) {
+      // the gulp drags you towards the throat
+      let x = p.x;
+      for (let i = 0; i < 4; i++) { if (this.isWalk(this.tileAt(x + 1, p.y))) x++; else break; }
+      const nearThroat = this.tileAt(x + 1, p.y) === '%';
+      p.path = []; p.stepFrom = null;
+      if (nearThroat) {
+        this.energy = Math.max(1, this.energy - 20); this.stamina = Math.max(1, this.stamina - 10); this.flash = 0.25;
+        this.player = this.makePlayer('world', L4.CHEEK.x, L4.CHEEK.y);
+        this.say('THE GULP SUCKS YOU INTO THE THROAT! YOU CLAW YOUR WAY OUT, BRUISED AND BREATHLESS.');
+      } else {
+        this.player = Object.assign(this.makePlayer('world', x, p.y), { dir: 'right' });
+        this.say('GLUG! THE TONGUE HEAVES AND DRAGS YOU TOWARDS THE THROAT!');
+      }
+    } else this.say('THE WHALE TRIES TO GULP, BUT THE WEDGED SPAR HOLDS ITS JAWS. YOU KEEP YOUR FOOTING.');
+    // each gulp washes in new things
+    const spots = [];
+    for (let y = 2; y < SH - 2; y++) for (let x = 2; x < 15; x++) if (this.world[y][x] === 'n' && Math.abs(x - this.player.x) + Math.abs(y - this.player.y) > 2) spots.push([x, y]);
+    const drop = (ch) => { if (!spots.length) return; const [x, y] = spots.splice(Math.floor(Math.random() * spots.length), 1)[0]; this.world[y][x] = ch; };
+    if (Math.random() < 0.6) { drop(';'); this.say('A FISH WASHES IN AND FLOPS ON THE TONGUE.'); }
+    if (Math.random() < 0.4) { drop('a'); this.say('MORE WRECKAGE WASHES IN - A BROKEN SPAR.'); }
+    this.save();
   }
 
   updateStorm(dt) {
@@ -1317,7 +1505,7 @@ export class Game {
       p.walkT += dt;
       if (t >= 1) {
         p.stepFrom = null;
-        this.tire(0.2 * this.loadFactor() * (this.level === 3 ? (this.isFloodedTile(p.x, p.y) ? 1.8 : 1.2) : 1));
+        this.tire(0.2 * this.loadFactor() * (this.level === 3 ? (this.isFloodedTile(p.x, p.y) ? 1.8 : 1.2) : this.level === 4 ? 1.15 : 1));
         if (this.mode !== 'play' || p !== this.player) return;
         if (!p.path.length) this.save();
       }
@@ -1386,8 +1574,9 @@ export class Game {
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
-        drawText(b, this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT', 100, 1, PAL[C.lgrey], 2);
-        drawText(b, s, 154, 1, PAL[C.lred], 2);
+        const lbl = this.r.sky ? 'GLIDER' : this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT';
+        drawText(b, lbl, 100, 1, PAL[C.lgrey], 2);
+        drawText(b, s, 100 + lbl.length * 12 + 6, 1, PAL[C.lred], 2);
       }
     } else {
       drawText(b, 'DRIFTWOOD RIVER', 4, 1, PAL[C.lblue], 2);
@@ -1540,6 +1729,7 @@ export class Game {
     }
     if (this.level === 2) this.drawLevel2Extras();
     if (this.level === 3) this.drawLevel3Extras();
+    if (this.level === 4) this.drawLevel4Extras();
     // path target marker
     const p = this.player;
     if (p.path.length) {
@@ -1586,6 +1776,49 @@ export class Game {
     f(C.brown, 0, 24, 40, 4); f(C.orange, 2, 28, 36, 4); f(C.brown, 4, 32, 32, 2); // hull
     f(C.yellow, 6, 26, 2, 2); f(C.yellow, 14, 26, 2, 2); f(C.yellow, 22, 26, 2, 2); f(C.yellow, 30, 26, 2, 2);
     b.fillStyle = PAL[C.white]; if (Math.floor(this.time * 4) % 2) { b.fillRect(x - 2, y + 34, 6, 2); b.fillRect(x + 36, y + 34, 6, 2); }
+  }
+
+  drawLevel4Extras() {
+    const b = this.b, f = this.flags;
+    // the glider taking shape on the workbench
+    const gx = L4.BENCH.x * TILE + 8, gy = L4.BENCH.y * TILE - 2;
+    if (f.spars > 0) {
+      b.fillStyle = PAL[C.grey];
+      if (f.spars >= 1) b.fillRect(gx - 22, gy, 44, 2);
+      if (f.spars >= 2) for (let i = 0; i < 12; i++) b.fillRect(gx - 22 + i * 2, gy - i, 2, 2);
+      if (f.spars >= 3) for (let i = 0; i < 12; i++) b.fillRect(gx + 20 - i * 2, gy - i, 2, 2);
+    }
+    if (f.framed) { b.fillStyle = PAL[C.yellow]; b.fillRect(gx - 1, gy - 12, 2, 14); }
+    for (let w = 0; w < f.wings; w++) {
+      const dir = w === 0 ? -1 : 1;
+      for (let i = 0; i < 11; i++) { b.fillStyle = PAL[i % 3 ? C.white : C.lgrey]; b.fillRect(gx + dir * (2 + i * 2) - (dir < 0 ? 2 : 0), gy - 10 + i, 2, 10 - i); }
+    }
+    if (f.rudder) { b.fillStyle = PAL[C.orange]; b.fillRect(gx - 2, gy + 2, 4, 6); }
+    if (f.damaged) { b.fillStyle = PAL[C.lred]; b.fillRect(gx + 6, gy - 6, 2, 2); b.fillRect(gx + 8, gy - 4, 2, 2); }
+    // darkness: only your light, the plankton pool and the blowhole cut through it
+    const p = this.player;
+    const r = this.count('LIT LANTERN') ? 74 : this.count('GLOW JAR') ? 42 : 20;
+    const flick = this.count('LIT LANTERN') ? Math.sin(this.time * 11) * 2 : 0;
+    const lights = [[p.px + 8, p.py + 8, r + flick], [2 * TILE + 8, 3 * TILE + 8, 22], [10 * TILE, 8, 26]];
+    b.fillStyle = PAL[C.black];
+    for (let y = 0; y < VIEW_H; y += 2) for (let x = 0; x < W; x += 2) {
+      let lit = 0;
+      for (const [lx, ly, lr] of lights) {
+        const d = Math.hypot(x + 1 - lx, y + 1 - ly);
+        if (d < lr * 0.7) { lit = 2; break; }
+        if (d < lr) lit = 1;
+      }
+      if (lit === 2) continue;
+      if (lit === 1 && ((x >> 1) + (y >> 1)) % 2 === 0) continue;
+      b.fillRect(x, y, 2, 2);
+    }
+    // gulp countdown, bottom-right
+    const t = Math.ceil(this.gulpT);
+    const txt = 'GULP IN ' + t;
+    const col = t <= GULP_WARN ? (Math.floor(this.time * 4) % 2 ? C.lred : C.yellow) : this.flags.wedged ? C.lgreen : C.lgrey;
+    const w = txt.length * CHAR_W + 6;
+    b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_H - 9, w, 9);
+    drawText(b, txt, W - w + 3, VIEW_H - 8, PAL[col], 1);
   }
 
   drawLevel3Extras() {
@@ -1652,6 +1885,12 @@ export class Game {
 
   placeName() {
     const p = this.player;
+    if (this.level === 4) {
+      if (p.x >= 15 && p.y >= 6 && p.y <= 12) return 'NEAR THE THROAT';
+      if (p.y <= 2) return 'UNDER THE BLOWHOLE';
+      if (p.x <= 2) return 'BY THE BALEEN';
+      return 'THE TONGUE';
+    }
     if (this.level === 3) {
       if (p.y >= L3.HOLD_TOP) return 'THE HOLD';
       if (p.y <= 3) return 'THE BOW';
@@ -1724,6 +1963,42 @@ export class Game {
       }
       case '_': G('w'); S('looselogs'); break;
       case 'H': G('cavefloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
+      // ---- level 4 (inside the whale)
+      case 'n': G('tongue'); break;
+      case 'v': G('cheek'); break;
+      case '^': G('flesh'); break;
+      case '+': G('baleen'); break;
+      case '%': G('throat'); break;
+      case '@': {
+        G('flesh');
+        b.fillStyle = PAL[C.black]; b.fillRect(x + 2, y, 12, 14);
+        b.fillStyle = PAL[C.lblue]; b.fillRect(x + 5, y, 6, 3);
+        break;
+      }
+      case '0': {
+        G('tongue');
+        b.fillStyle = PAL[C.blue]; b.fillRect(x + 2, y + 4, 12, 10);
+        const fr = Math.floor(this.time * 5);
+        for (let k = 0; k < 9; k++) { b.fillStyle = PAL[(k + fr) % 3 === 0 ? C.lgreen : C.cyan]; b.fillRect(x + 3 + ((k * 5 + fr) % 10), y + 5 + ((k * 3) % 8), 2, 1); }
+        break;
+      }
+      case '>': G('tongue'); S('crate'); break;
+      case '4': G('tongue'); S('barrel'); if (!this.flags.oil) { b.fillStyle = PAL[C.yellow]; b.fillRect(x + 7, y + 13, 2, 2); } break;
+      case '6': G('tongue'); S('barrel'); break;
+      case '-': G('tongue'); if (!this.flags.sack) S('sack'); break;
+      case '$': G('tongue'); S('sailpile'); break;
+      case '<': G('tongue'); S('rope'); break;
+      case ':': G('tongue'); S(this.flags.crate2 ? 'crateOpen' : 'crate'); break;
+      case 'a': G('tongue'); S('spar'); break;
+      case ';': G('tongue'); S('fish'); break;
+      case '9': G('tongue'); S('bench'); break;
+      case '7': {
+        G('tongue');
+        if (this.flags.wedged) { b.fillStyle = PAL[C.grey]; b.fillRect(x + 6, y, 4, 16); b.fillStyle = PAL[C.dgrey]; b.fillRect(x + 6, y, 1, 16); }
+        else { b.fillStyle = PAL[C.black]; b.fillRect(x + 5, y + 2, 6, 12); }
+        break;
+      }
+      case '&': G('cheek'); S('bedroll'); break;
       // ---- level 3 (the ship)
       case '#': G('deck'); break;
       case '~': G(this.isFloodedTile(wx, wy) ? 's' : 'holdfloor'); break;
@@ -1814,6 +2089,19 @@ export class Game {
       // banks
       const row = Math.floor(wy / 2);
       const sea = r.sea;
+      if (r.sky) {
+        // clear air between banks of cloud
+        b.fillStyle = PAL[C.white]; b.fillRect(0, yy, l, 2); b.fillRect(rr, yy, W - rr, 2);
+        b.fillStyle = PAL[C.lgrey];
+        for (let k = 0; k < 6; k++) {
+          const h = hash(row, k, 53);
+          if (h < 0.5) { const cx2 = k % 2 ? h * 2 * (l - 6) : rr + 6 + h * 2 * (W - rr - 6); b.fillRect(Math.floor(cx2 / 2) * 2, yy, 6, 2); }
+        }
+        b.fillRect(l - 2, yy, 2, 2); b.fillRect(rr, yy, 2, 2);
+        b.fillStyle = PAL[C.cyan]; b.fillRect(l, yy, rr - l, 2);
+        if (hash(row, 3, 51) < 0.12) { b.fillStyle = PAL[C.white]; b.fillRect(Math.floor((l + hash(row, 4, 52) * (rr - l)) / 2) * 2, yy, 8, 2); }
+        continue;
+      }
       b.fillStyle = PAL[sea ? C.dgrey : C.green]; b.fillRect(0, yy, l - 6, 2); b.fillRect(rr + 6, yy, W - rr - 6, 2);
       b.fillStyle = PAL[sea ? ((row + Math.floor(this.time * 6)) % 3 ? C.lblue : C.white) : C.yellow]; b.fillRect(l - 6, yy, 6, 2); b.fillRect(rr, yy, 6, 2);
       b.fillStyle = PAL[C.blue]; b.fillRect(l, yy, rr - l, 2);
@@ -1847,7 +2135,7 @@ export class Game {
       for (const side of [-1, 1]) {
         const off = 16 + hash(i, side + 5, 31) * 50;
         const tx = side < 0 ? cx - half - 6 - off : cx + half + 6 + off - 16;
-        if (hash(i, side, 32) < 0.7) this.b.drawImage(sprite(r.sea ? 'rock' : 'tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
+        if (hash(i, side, 32) < 0.7 && !r.sky) this.b.drawImage(sprite(r.sea ? 'rock' : 'tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
       }
     }
     if (!withRaft) return;
@@ -1855,6 +2143,15 @@ export class Game {
     for (const o of r.obs) {
       const sy = RY - (o.wy - r.dist);
       if (sy < -20 || sy > VIEW_H + 10) continue;
+      if (r.sky) {
+        if (o.kind === 'rock') b.drawImage(sprite('gull'), Math.round(o.x - 8 + Math.sin(this.time * 3 + o.wy) * 4), Math.round(VIEW_Y + sy - 10));
+        else {
+          const sp = this.time * 6 + o.wy;
+          b.fillStyle = PAL[C.white];
+          for (let k = 0; k < 8; k++) b.fillRect(Math.round(o.x + Math.cos(sp + k) * (k + 4)), Math.round(VIEW_Y + sy + Math.sin(sp + k) * (k / 2 + 2)), 2, 2);
+        }
+        continue;
+      }
       if (o.kind === 'rock') {
         b.fillStyle = PAL[C.white];
         const foam = Math.floor(this.time * 8) % 2;
@@ -1874,7 +2171,13 @@ export class Game {
     }
     // the settlement at the finish
     const finishSy = RY - (r.len - r.dist);
-    if (finishSy > -40 && r.sea && !r.storm) {
+    if (finishSy > -40 && r.sky) {
+      // the beach comes up to meet you
+      const fy = Math.round(VIEW_Y + finishSy);
+      b.fillStyle = PAL[C.yellow]; b.fillRect(0, fy - 20, W, 20);
+      b.fillStyle = PAL[C.green]; b.fillRect(0, fy - 60, W, 40);
+      b.drawImage(sprite('hut'), 60, fy - 52); b.drawImage(sprite('hut'), 240, fy - 46); b.drawImage(sprite('palm'), 150, fy - 56);
+    } else if (finishSy > -40 && r.sea && !r.storm) {
       const { cx } = this.river(r.len, r.sea);
       this.drawShip(Math.round(cx - 20), Math.round(VIEW_Y + finishSy - 40), true);
     } else if (finishSy > -40) {
@@ -1891,8 +2194,15 @@ export class Game {
       const nm = r.tilt < -0.3 ? 'heroRaftL' : r.tilt > 0.3 ? 'heroRaftR' : 'heroRaft';
       const bob = Math.round(Math.sin(this.time * 6));
       b.fillStyle = PAL[C.white];
-      if (Math.floor(this.time * 10) % 2) b.fillRect(Math.round(r.x) - 8, VIEW_Y + RY + 7, 16, 2);
-      if (r.storm) {
+      if (!r.sky && Math.floor(this.time * 10) % 2) b.fillRect(Math.round(r.x) - 8, VIEW_Y + RY + 7, 16, 2);
+      if (r.sky) {
+        // castaway hanging under a canvas glider
+        const gx = Math.round(r.x), gy = VIEW_Y + RY - 6 + bob;
+        const tilt = Math.round(r.tilt * 3);
+        for (let i = 0; i < 14; i++) { b.fillStyle = PAL[i % 3 ? C.white : C.lgrey]; b.fillRect(gx - 2 - i * 2, gy - 6 + i / 2 + (i * tilt) / 7, 2, 3); b.fillRect(gx + i * 2, gy - 6 + i / 2 - (i * tilt) / 7, 2, 3); }
+        b.fillStyle = PAL[C.orange]; b.fillRect(gx - 1, gy - 8, 2, 12);
+        b.drawImage(sprite('heroDown1'), 0, 0, 16, 10, gx - 8, gy - 2, 16, 10);
+      } else if (r.storm) {
         // you are sailing the ship itself
         this.drawShip(Math.round(r.x - 20), VIEW_Y + RY - 30 + bob, false);
       } else if (r.sea) {
@@ -1955,10 +2265,10 @@ export class Game {
     const ramp = [C.yellow, C.white, C.cyan, C.lgreen];
     const done = this.level - 1;
     drawText(b, 'LEVEL ' + done + ' COMPLETE!', 58, VIEW_Y + 54, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
-    drawText(b, done === 1 ? 'YOU ESCAPED THE RIVER' : 'THE SHIP PICKED YOU UP', 34, VIEW_Y + 84, PAL[C.white], 2);
+    drawText(b, ['', 'YOU ESCAPED THE RIVER', 'THE SHIP PICKED YOU UP', 'A WHALE ATE THE SHIP!'][done], 34, VIEW_Y + 84, PAL[C.white], 2);
     drawText(b, 'DAY ' + this.day + '.', 34, VIEW_Y + 104, PAL[C.white], 2);
     drawText(b, 'LEVEL ' + this.level + ':', 34, VIEW_Y + 134, PAL[C.yellow], 2);
-    drawText(b, this.level === 2 ? 'THE LIGHTHOUSE' : 'STORM AT SEA', 34, VIEW_Y + 154, PAL[C.yellow], 2);
+    drawText(b, ['', '', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE'][this.level], 34, VIEW_Y + 154, PAL[C.yellow], 2);
     this.messagePanel();
     this.drawButtons([{ label: 'CONTINUE TO LEVEL ' + this.level, fn: () => this.setMode('play') }]);
   }
