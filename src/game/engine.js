@@ -12,6 +12,7 @@ const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
 const SAVE_KEY = 'driftwood-river-v6';
 const MAX_LIVES = 3;
+const PROGRESS_KEY = 'driftwood-river-progress'; // highest level completed (kept across new games)
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
 const DRINK_RESET = 40;
@@ -201,6 +202,19 @@ export class Game {
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
+  }
+  completedLevel() { try { return parseInt(localStorage.getItem(PROGRESS_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
+  markCompleted(level) { try { if (level > this.completedLevel()) localStorage.setItem(PROGRESS_KEY, String(level)); } catch (e) { /* ignore */ } }
+  // first level not yet completed (there are 2 levels, so at most 2)
+  firstOpenLevel() { return Math.min(2, this.completedLevel() + 1); }
+  // start a brand new game at a given level
+  startAt(level) {
+    this.newGame();
+    if (level === 2) {
+      this.inv = { HATCHET: 1, FLINT: 1, LINE: 1 }; // the tools you'd have carried out of level 1
+      this.day = 0;                                 // levelComplete() moves it to day 1
+      this.levelComplete(false);
+    }
   }
   hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
   clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
@@ -772,7 +786,8 @@ export class Game {
   }
 
   // after the rapids: set up the lighthouse island (and save) before the interlude screen
-  levelComplete() {
+  levelComplete(interlude = true) {
+    if (interlude) this.markCompleted(1);
     this.level = 2;
     this.world = buildWorld2();
     this.driftSpots = [];
@@ -790,7 +805,7 @@ export class Game {
     this.say('THE RIVER SWEPT YOU PAST AN EMPTY JETTY AND OUT TO SEA. YOU WASH UP ON A SMALL ROCKY ISLAND WITH A DARK LIGHTHOUSE.');
     this.say('LIGHT THE LIGHTHOUSE TO SIGNAL A SHIP. WATCH THE TIDES!');
     this.save();
-    this.setMode('levelup');
+    this.setMode(interlude ? 'levelup' : 'play');
   }
 
   startRowing() {
@@ -990,6 +1005,7 @@ export class Game {
 
 
   win() {
+    this.markCompleted(2);
     this.clearSave();
     this.setMode('win');
   }
@@ -1278,8 +1294,9 @@ export class Game {
     } else {
       if (this.hasSave()) list.push({ label: 'CONTINUE', fn: () => { if (!this.load()) this.newGame(); } });
       list.push({ label: 'NEW GAME', fn: () => this.newGame() });
+      if (this.firstOpenLevel() >= 2) list.push({ label: 'START AT LEVEL 2', fn: () => this.startAt(2) });
       list.push({ label: 'HOW TO PLAY', fn: () => { this.helpPage = 0; } });
-      list.push({ label: isMuted() ? 'SOUND: OFF' : 'SOUND: ON', fn: () => setMuted(!isMuted()) });
+      if (list.length < this.maxButtons) list.push({ label: isMuted() ? 'SOUND: OFF' : 'SOUND: ON', fn: () => setMuted(!isMuted()) });
     }
     this.drawButtons(list);
   }
@@ -1675,7 +1692,7 @@ export class Game {
     drawText(b, 'DAYS SURVIVED: ' + this.day, 64, VIEW_Y + 90, PAL[C.white], 2);
     drawText(b, 'THE RIVER WINS... THIS TIME.', 76, VIEW_Y + 124, PAL[C.lgrey], 1);
     this.messagePanel();
-    this.drawButtons([{ label: 'TRY AGAIN', fn: () => this.newGame() }, { label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }]);
+    this.drawButtons([{ label: this.level === 2 ? 'TRY LEVEL 2 AGAIN' : 'TRY AGAIN', fn: () => this.startAt(this.level === 2 ? 2 : 1) }, { label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }]);
   }
 
   // ---------- win
