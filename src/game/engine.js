@@ -63,21 +63,31 @@ export class Game {
     const cs = getComputedStyle(parent);
     const aw = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ah = parent.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    this.H = clamp(Math.round((W * ah) / aw), 520, 760);
-    this.scale = Math.min(aw / W, ah / this.H);
+    // landscape: map on the left, messages/bag/buttons in a panel on the right
+    this.landscape = aw > ah * 1.15;
+    if (this.landscape) {
+      this.CW = W * 2;                       // map (320) + side panel (320)
+      this.H = VIEW_Y + VIEW_H;              // 336
+      this.PX = W;                           // panel x
+    } else {
+      this.CW = W;
+      this.H = clamp(Math.round((W * ah) / aw), 520, 760);
+      this.PX = 0;
+    }
+    this.scale = Math.min(aw / this.CW, ah / this.H);
     const dpr = window.devicePixelRatio || 1;
-    this.buf.width = W; this.buf.height = this.H;
-    this.canvas.style.width = Math.floor(W * this.scale) + 'px';
+    this.buf.width = this.CW; this.buf.height = this.H;
+    this.canvas.style.width = Math.floor(this.CW * this.scale) + 'px';
     this.canvas.style.height = Math.floor(this.H * this.scale) + 'px';
-    this.canvas.width = Math.floor(W * this.scale * dpr);
+    this.canvas.width = Math.floor(this.CW * this.scale * dpr);
     this.canvas.height = Math.floor(this.H * this.scale * dpr);
     this.layout();
   }
 
   layout() {
     // square map on top, then 3 message lines, a one-line bag and the action buttons
-    this.msgLines = this.H >= 600 ? 4 : 3;
-    this.MSG_Y = VIEW_Y + VIEW_H + 4;
+    this.msgLines = this.landscape ? 5 : this.H >= 600 ? 4 : 3;
+    this.MSG_Y = this.landscape ? VIEW_Y + 4 : VIEW_Y + VIEW_H + 4;
     this.INV_Y = this.MSG_Y + this.msgLines * 16 + 4;
     this.BTN_Y = this.INV_Y + 16 + 4;
     const room = this.H - this.BTN_Y - 4;
@@ -88,7 +98,7 @@ export class Game {
   bindInput() {
     const toLogical = (e) => {
       const r = this.canvas.getBoundingClientRect();
-      return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * this.H };
+      return { x: ((e.clientX - r.left) / r.width) * this.CW, y: ((e.clientY - r.top) / r.height) * this.H };
     };
     this.onDown = (e) => {
       e.preventDefault();
@@ -266,8 +276,8 @@ export class Game {
   // ---------------------------------------------------------------- input
   handleTap(x, y) {
     // status bar sound toggle (top-right corner)
-    if (y < VIEW_Y && x >= 290) { setMuted(!isMuted()); sfx.blip(); return; }
-    if (y < VIEW_Y && x >= 262 && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
+    if (y < VIEW_Y && x >= 290 && x < W) { setMuted(!isMuted()); sfx.blip(); return; }
+    if (y < VIEW_Y && x >= 262 && x < W && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
 
     for (const b of this.buttons) {
       if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
@@ -282,7 +292,7 @@ export class Game {
 
     if (this.mode === 'loading') { this.setMode('title'); return; }
     if (this.mode === 'title') return;
-    if (this.mode === 'play' && y >= VIEW_Y && y < VIEW_Y + VIEW_H) this.tapView(x, y - VIEW_Y);
+    if (this.mode === 'play' && y >= VIEW_Y && y < VIEW_Y + VIEW_H && x < W) this.tapView(x, y - VIEW_Y);
   }
 
   tapView(vx, vy) {
@@ -675,7 +685,7 @@ export class Game {
       const want = this.river(r.dist).cx + Math.sin(this.time * 0.9 + r.drift) * this.river(r.dist).half * 1.1;
       steer = clamp((want - r.x) / 40, -1, 1) * 0.7;
     } else for (const p of this.pointers.values()) {
-      if (p.y >= VIEW_Y && p.y < VIEW_Y + VIEW_H) steer = clamp((p.x - r.x) / 30, -1, 1);
+      if (p.y >= VIEW_Y && p.y < VIEW_Y + VIEW_H && p.x < W) steer = clamp((p.x - r.x) / 30, -1, 1);
       for (const b of this.buttons) if (b.hold && p.x >= b.x && p.x < b.x + b.w && p.y >= b.y && p.y < b.y + b.h) steer = b.hold;
     }
     r.vx += (steer * 140 - r.vx) * Math.min(1, dt * 8);
@@ -869,7 +879,7 @@ export class Game {
     const b = this.b;
     b.imageSmoothingEnabled = false;
     b.fillStyle = PAL[C.blue];
-    b.fillRect(0, 0, W, this.H);
+    b.fillRect(0, 0, this.CW, this.H);
     this.buttons = [];
 
     if (this.mode === 'loading') this.renderLoading();
@@ -896,7 +906,7 @@ export class Game {
   statusBar() {
     const b = this.b;
     b.fillStyle = PAL[C.black];
-    b.fillRect(0, 0, W, VIEW_Y);
+    b.fillRect(0, 0, this.CW, VIEW_Y);
     if (this.mode === 'play' || this.mode === 'rapids') {
       drawText(b, 'DAY ' + this.day, 4, 1, PAL[C.white], 2);
       if (this.mode === 'play') {
@@ -927,13 +937,13 @@ export class Game {
   messagePanel() {
     const b = this.b;
     const y0 = this.MSG_Y;
-    b.fillStyle = PAL[C.black]; b.fillRect(0, y0 - 2, W, this.msgLines * 16 + 4);
+    b.fillStyle = PAL[C.black]; b.fillRect(this.PX, y0 - 2, W, this.msgLines * 16 + 4);
     const lines = this.messages.slice(-this.msgLines);
     lines.forEach((m, i) => {
       const newest = i === lines.length - 1;
       const age = this.time - m.t;
       const chars = Math.floor(age * 60);
-      drawText(b, m.text.slice(0, Math.max(0, chars)), 4, y0 + i * 16 + 1, PAL[newest ? C.white : C.lblue], 2);
+      drawText(b, m.text.slice(0, Math.max(0, chars)), this.PX + 4, y0 + i * 16 + 1, PAL[newest ? C.white : C.lblue], 2);
     });
   }
 
@@ -952,7 +962,7 @@ export class Game {
       line = label + shownItems.join(', ') + ' +' + (items.length - shownItems.length);
       if (line.length > COLS2) line = line.slice(0, COLS2);
     }
-    drawText(b, line, 4, this.INV_Y, PAL[col], 2);
+    drawText(b, line, this.PX + 4, this.INV_Y, PAL[col], 2);
   }
 
   drawButtons(list) {
@@ -968,7 +978,7 @@ export class Game {
       shown.push({ label: 'MORE... (' + (this.btnPage + 1) + '/' + pages + ')', more: true, fn: () => { this.btnPage++; } });
     }
     shown.forEach((a, i) => {
-      const x = 4, y = this.BTN_Y + i * (this.BTN_H + 4), w = W - 8, h = this.BTN_H;
+      const x = this.PX + 4, y = this.BTN_Y + i * (this.BTN_H + 4), w = W - 8, h = this.BTN_H;
       const pressed = this.pressedT > 0 && this.pressed === a.label;
       const enabled = a.enabled !== false;
       b.fillStyle = PAL[pressed ? C.lblue : C.blue]; b.fillRect(x, y, w, h);
@@ -1278,13 +1288,13 @@ export class Game {
     this.messagePanel();
     // progress bar in place of the bag
     const pct = clamp(r.dist / r.len, 0, 1);
-    drawText(b, 'DOWNRIVER', 4, this.INV_Y, PAL[C.lgrey], 2);
-    b.fillStyle = PAL[C.dgrey]; b.fillRect(118, this.INV_Y, 196, 14);
-    b.fillStyle = PAL[C.cyan]; b.fillRect(120, this.INV_Y + 2, Math.round(192 * pct), 10);
+    drawText(b, 'DOWNRIVER', this.PX + 4, this.INV_Y, PAL[C.lgrey], 2);
+    b.fillStyle = PAL[C.dgrey]; b.fillRect(this.PX + 118, this.INV_Y, 196, 14);
+    b.fillStyle = PAL[C.cyan]; b.fillRect(this.PX + 120, this.INV_Y + 2, Math.round(192 * pct), 10);
 
     // two big hold-to-steer buttons
     const y = this.BTN_Y, h = Math.max(60, this.H - this.BTN_Y - 8);
-    for (const [label, dir, x] of [['◀ LEFT', -1, 4], ['RIGHT ▶', 1, 164]]) {
+    for (const [label, dir, x] of [['◀ LEFT', -1, this.PX + 4], ['RIGHT ▶', 1, this.PX + 164]]) {
       let held = false;
       for (const p of this.pointers.values()) if (p.x >= x && p.x < x + 152 && p.y >= y && p.y < y + h) held = true;
       b.fillStyle = PAL[held ? C.lblue : C.blue]; b.fillRect(x, y, 152, h);
