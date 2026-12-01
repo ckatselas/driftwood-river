@@ -9,7 +9,7 @@ import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted } from './aud
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
-const SAVE_KEY = 'driftwood-river-v4';
+const SAVE_KEY = 'driftwood-river-v5';
 const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
