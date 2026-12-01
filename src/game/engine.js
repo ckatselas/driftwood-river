@@ -707,9 +707,14 @@ export class Game {
           push({ label: 'GRAB THE FISH', fn: () => { this.actions++; this.world[y][x] = 'n'; this.give('RAW FISH'); sfx.pickup(); this.say('GOT IT! A FISH THE WHALE MISSED.'); this.save(); } });
           break;
         case '7':
+          // the spar can come back out - but the gulps will drag you again
+          if (this.flags.wedged) push({ label: 'PULL OUT THE SPAR', fn: work(6, () => {
+            this.flags.wedged = false; this.give('SPAR'); sfx.chop(); this.shake = 0.3;
+            this.say('YOU WRENCH THE SPAR FREE. CAREFUL - THE GULPS WILL DRAG YOU TOWARDS THE THROAT AGAIN UNTIL IT GOES BACK.');
+          }) });
           if (!this.flags.wedged) push(this.gate(2, { label: 'WEDGE A SPAR IN THE JAWS', enabled: this.count('SPAR') > 0, why: 'YOU NEED A STRONG SPAR TO PROP THE JAWS.',
             fn: work(10, () => {
-              this.give('SPAR', -1); this.flags.wedged = true; this.flags.stage = 3; sfx.build(); this.shake = 0.4;
+              this.give('SPAR', -1); this.flags.wedged = true; this.flags.stage = Math.max(this.flags.stage, 3); sfx.build(); this.shake = 0.4;
               this.say('YOU JAM A SPAR UPRIGHT BETWEEN TONGUE AND PALATE. THE WHALE CAN NO LONGER GULP YOU DOWN!');
             }) }));
           break;
@@ -971,12 +976,12 @@ export class Game {
     }
     if (f.stage === 2) return n('SPAR') ? 'WEDGE A SPAR IN THE GAP WHERE THE JAWS HINGE, BY THE THROAT.' : 'PICK UP A BROKEN SPAR AND WEDGE IT IN THE JAWS BY THE THROAT.';
     if (f.stage === 3) {
-      if (f.spars < L4.SPARS) return 'BUILD A GLIDER ON THE FLAT DRY SPOT: LAY 3 SPARS. MORE WASH IN WITH THE GULPS.';
+      if (f.spars < L4.SPARS) return 'BUILD A GLIDER ON THE FLAT DRY SPOT: LAY 3 SPARS. MORE WASH IN WITH THE GULPS - OR PULL THE WEDGED SPAR BACK OUT IF YOU MUST.';
       if (!f.framed) return 'LASH THE GLIDER FRAME WITH ROPE - UNTANGLE SOME FROM THE WRECKAGE.';
       if (f.wings < 2) return 'STRETCH CANVAS WINGS OVER THE FRAME. THERE IS A HEAP OF SAILCLOTH.';
       return 'CARVE A RUDDER FROM A PLANK - TRY THE BROKEN CRATE.';
     }
-    if (f.damaged) return 'THE GLIDER IS DAMAGED. FIX IT WITH A SPAR, THEN TRY AGAIN.';
+    if (f.damaged) return 'THE GLIDER IS DAMAGED. FIX IT WITH A SPAR - WAIT FOR ONE TO WASH IN, OR PULL THE WEDGED ONE OUT.';
     return 'STAND UNDER THE BLOWHOLE AND MAKE THE WHALE SNEEZE - PEPPER SMOKE, OR A GOOD TICKLE.';
   }
 
