@@ -55,3 +55,46 @@ export const NAMES = {
   w: 'THE RIVER - DEEP AND FAST', g: 'ROARING RAPIDS IN THE GORGE', s: 'SHALLOW WATER',
   H: 'AN OLD SEA CHEST', _: 'TWO LOOSE LOGS ACROSS THE CHANNEL', p: 'A BEACH OF PEBBLES', u: 'A FRESH STUMP', '=': 'YOUR LOG BRIDGE',
 };
+
+// ===================================================================
+// LEVEL 2 — the lighthouse island (20 x 20)
+//  S  open sea     t  tidal flat (dry at low tide, flooded at high)
+//  o  rock pool    d  driftwood pile   Z  shipwreck on the reef
+//  G  dinghy       X  lighthouse door  x  lighthouse lamp room
+//  q  cliff spring P  palm tree        R  beach boulder
+const MAP2 = [
+  'CCCCCCCCCCCCCSSSSSSS',
+  'CCCCqCCCCCCC..xSSSSS',
+  'C..,....P.....XSSSSS',
+  'C.P.....,..B..RbSSSS',
+  'C......F......bbbSSS',
+  'C.P.........P.bbbSSS',
+  'C........B...bbdbSSS',
+  'CC.,.......bbbbbttSS',
+  'C..P......bbdbbtttSS',
+  'C........bbbbbttottS',
+  'CC.....bbbGbbtttttZS',
+  'C....bbbbbbbbtttottS',
+  'CCbbbdbbbbbbtttttSSS',
+  'SbbbbbbbbbbbtttSSSSS',
+  'SSbbbbbbbbbttSSSSSSS',
+  'SSSSttotttSSSSSSSSSS',
+  'SSSSSSSSSSSSSSSSSSSS',
+  'SSSSSSSSSSSSSSSSSSSS',
+  'SSSSSSSSSSSSSSSSSSSS',
+  'SSSSSSSSSSSSSSSSSSSS',
+];
+export function buildWorld2() { return MAP2.map(r => r.split('')); }
+export const L2 = {
+  START: { x: 8, y: 5 },
+  FIRE: { x: 7, y: 4 },
+  BEACH: { x: 9, y: 10 },          // where you wash up after a failed row
+  SHIP: { x: 15, y: 17 },          // where the ship anchors once the lamp is lit
+  STAIRS: 4,
+  WRECK_PLANKS: 6,
+};
+export const L2_NAMES = {
+  S: 'THE OPEN SEA - TOO SALTY TO DRINK', t: 'WET TIDAL SAND', o: 'A ROCK POOL', d: 'A PILE OF DRIFTWOOD',
+  Z: 'A WRECKED SHIP STUCK ON THE REEF', G: 'AN OLD DINGHY, HOLED AND UPTURNED', X: 'THE LIGHTHOUSE DOOR',
+  x: 'THE LIGHTHOUSE LAMP ROOM', q: 'A SPRING TRICKLING FROM THE CLIFF', P: 'A PALM TREE', R: 'A BOULDER',
+};

@@ -4,12 +4,13 @@ import { initArt, sprite, groundTile, hash, TILE } from './art.js';
 import {
   buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
   BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, CROSSING_ROW, CROSSING_X0, CROSSING_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
+  buildWorld2, L2, L2_NAMES,
 } from './map.js';
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
-const SAVE_KEY = 'driftwood-river-v5';
+const SAVE_KEY = 'driftwood-river-v6';
 const MAX_LIVES = 3;
 const DRINK_MAX = 6;          // energy from the first drink
 const DRINK_STEPS = [6, 4, 2, 1, 0];
@@ -17,8 +18,13 @@ const DRINK_RESET = 40;
 const DROWN_CHANCE = 0.3;
 const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
 const TIRED_WARN = 32;        // warn the player when energy drops below this
-const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT'];
+const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT', 'PRY OFF PLANKS', 'REPAIR A STAIR', 'CARVE OARS', 'PATCH THE DINGHY'];
 const RAFT_LOGS = 6;
+const RIVER_LEN = 4200;       // rapids length (shorter than before)
+const SEA_LEN = 3400;         // rowing out to the ship
+// tide cycle (seconds of play): low -> rising -> high -> falling
+const TIDE_LOW = 45, TIDE_RISE = 10, TIDE_HIGH = 35, TIDE_FALL = 10;
+const TIDE_CYCLE = TIDE_LOW + TIDE_RISE + TIDE_HIGH + TIDE_FALL;
 const FIRE_LIGHT = 150;       // seconds of play a fresh fire burns
 const FIRE_STICK = 90;        // fuel from one stick
 const FIRE_LOG = 240;         // fuel from one log
@@ -26,7 +32,7 @@ const FIRE_MAX = 300;
 const FIRE_NIGHT = 70;        // fuel a night's sleep uses up
 const FIRE_LOW = 25;          // warn when fuel drops below this
 // how heavy each item is to carry (logs dominate)
-const WEIGHT = { LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const WEIGHT = { PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -150,6 +156,8 @@ export class Game {
 
   // ---------------------------------------------------------------- state
   newGame() {
+    this.level = 1;
+    this.tideT = 0;
     this.world = buildWorld();
     this.inv = {};
     this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0, crossingLogs: 0 };
@@ -166,7 +174,7 @@ export class Game {
     this.drinkGain = DRINK_MAX;
     this.lastDrink = -999;
     this.actions = 0;
-    this.player = this.makePlayer('world', START.x, START.y);
+    this.player = this.makePlayer('world', ...(this.level === 2 ? [L2.START.x, L2.START.y] : [START.x, START.y]));
     this.messages = [];
     this.focus = null;
     this.say('CRUNCH! YOUR RAFT SMASHED ON THE ISLAND ROCKS.');
@@ -184,7 +192,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, fireFuel: this.fireFuel, snapped: this.snapped, lives: this.lives,
+        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, fireFuel: this.fireFuel, snapped: this.snapped, lives: this.lives, level: this.level, tideT: this.tideT, driftSpots: this.driftSpots,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -201,6 +209,7 @@ export class Game {
       this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false;
       this.fireFuel = d.fireFuel ?? (d.flags.fire ? FIRE_LIGHT : 0); this.fireWarned = false; this.snapped = d.snapped || []; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
+      this.level = d.level || 1; this.tideT = d.tideT || 0; this.driftSpots = d.driftSpots || [];
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
       this.messages = [];
       this.focus = null;
@@ -216,7 +225,7 @@ export class Game {
     if (m === 'title') playMusic('title');
     else if (m === 'play') playMusic('explore');
     else if (m === 'rapids') playMusic('rapids');
-    else if (m === 'win') { playMusic('title'); }
+    else if (m === 'win' || m === 'levelup') { playMusic('title'); }
     else if (m === 'over') stopMusic();
   }
 
@@ -226,7 +235,21 @@ export class Game {
   }
 
   grid() { return this.world; }
-  isWalk(t) { return walkable(t) || (t === 'c' && this.count('TORCH') > 0); }
+  isWalk(t) {
+    if (t === 't') return this.level === 2 && !this.tideFlooded();
+    return walkable(t) || (t === 'c' && this.count('TORCH') > 0);
+  }
+  nameOf(t) { return (this.level === 2 && L2_NAMES[t]) || NAMES[t]; }
+  kindling() { return this.level === 2 ? 'DRIFTWOOD' : 'STICK'; }
+  tidePhase() {
+    const t = ((this.tideT % TIDE_CYCLE) + TIDE_CYCLE) % TIDE_CYCLE;
+    if (t < TIDE_LOW) return ['low', TIDE_LOW - t];
+    if (t < TIDE_LOW + TIDE_RISE) return ['rising', TIDE_LOW + TIDE_RISE - t];
+    if (t < TIDE_LOW + TIDE_RISE + TIDE_HIGH) return ['high', TIDE_LOW + TIDE_RISE + TIDE_HIGH - t];
+    return ['falling', TIDE_CYCLE - t];
+  }
+  // flats are under water at high tide and while it is going out
+  tideFlooded() { const ph = this.tidePhase()[0]; return ph === 'high' || ph === 'falling'; }
   inCave() { const t = this.tileAt(this.player.x, this.player.y); return t === 'k' || t === 'c'; }
   tileAt(x, y, g = this.grid()) { return (y >= 0 && y < g.length && x >= 0 && x < g[0].length) ? g[y][x] : null; }
   count(item) { return this.inv[item] || 0; }
@@ -269,7 +292,7 @@ export class Game {
     this.energy = Math.max(this.energy, 50);
     this.stamina = 70;
     this.emptyBushes = {};
-    this.player = this.makePlayer('world', START.x, START.y);
+    this.player = this.makePlayer('world', ...(this.level === 2 ? [L2.START.x, L2.START.y] : [START.x, START.y]));
     this.save();
   }
 
@@ -315,11 +338,13 @@ export class Game {
     if (adjacent(p.x, p.y)) { this.faceToward(tx, ty); this.describe(t); return; }
     const path = this.findPath(p.x, p.y, adjacent);
     if (path) { p.path = path; p.onArrive = () => { this.faceToward(tx, ty); this.describe(t); }; sfx.blip(); }
-    else { this.say('THAT IS ' + (NAMES[t] || 'SOMETHING') + '. YOU CANNOT REACH IT.'); sfx.error(); this.focus = null; }
+    else { this.say('THAT IS ' + (this.nameOf(t) || 'SOMETHING') + '. YOU CANNOT REACH IT.'); sfx.error(); this.focus = null; }
   }
 
   describe(t) {
-    let d = 'YOU SEE ' + (NAMES[t] || 'SOMETHING ODD') + '.';
+    let d = 'YOU SEE ' + (this.nameOf(t) || 'SOMETHING ODD') + '.';
+    if ((t === 't' || t === 'o' || t === 'Z') && this.level === 2 && this.tideFlooded()) d = 'THE TIDE IS IN. YOU WILL HAVE TO WAIT FOR LOW TIDE TO GET OUT THERE.';
+    if (t === 'X' && this.level === 2) d = this.flags.stairs < L2.STAIRS ? 'THE LIGHTHOUSE STAIRS HAVE ROTTED THROUGH. ' + (L2.STAIRS - this.flags.stairs) + ' MORE PLANKS NEEDED.' : this.flags.lamp ? 'THE LAMP BLAZES OUT ACROSS THE SEA.' : 'THE STAIRS ARE SOUND. THE LAMP ROOM AWAITS.';
     if (t === 'B' && this.emptyBushes[this.focusKey()]) d = 'THE BUSH IS PICKED BARE. BERRIES REGROW OVERNIGHT.';
     if (t === 'W' && this.flags.wreck) d = 'THE WRECK IS PICKED CLEAN.';
     if (t === 'F' && this.flags.fire) d = this.fireFuel < FIRE_LOW ? 'THE FIRE IS DOWN TO EMBERS.' : this.fireFuel < 90 ? 'THE FIRE IS BURNING STEADILY BUT WILL NEED FUEL SOON.' : 'THE FIRE CRACKLES WARMLY.';
@@ -412,29 +437,32 @@ export class Game {
           break;
         case 'F':
           if (!this.flags.fire) {
-            const ok = this.count('STICK') && this.count('FLINT');
+            const K = this.kindling();
+            const ok = this.count(K) && this.count('FLINT');
             push({ label: 'LIGHT A FIRE', enabled: !!ok,
-              why: 'YOU NEED A DRY STICK AND SOMETHING TO MAKE A SPARK.',
+              why: this.level === 2 ? 'YOU NEED DRY DRIFTWOOD AND SOMETHING TO MAKE A SPARK.' : 'YOU NEED A DRY STICK AND SOMETHING TO MAKE A SPARK.',
               fn: work(2, () => {
                 const relight = this.flags.everLit;
                 this.flags.fire = true; this.flags.everLit = true; this.fireFuel = FIRE_LIGHT; this.fireWarned = false;
-                this.give('STICK', -1); sfx.fire();
+                this.give(K, -1); sfx.fire();
                 this.say(relight ? 'SPARKS CATCH THE KINDLING. THE FIRE CRACKLES BACK TO LIFE.' : 'YOU STRIKE THE FLINT. THE KINDLING CATCHES - A FIRE!');
               }) });
           } else {
-            if (this.count('STICK') && this.fireFuel < FIRE_MAX - 20) push({ label: 'ADD A STICK TO THE FIRE', fn: work(1, () => {
-              this.give('STICK', -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_STICK); this.fireWarned = false; sfx.fire();
-              this.say('THE FLAMES LEAP UP AROUND THE STICK.');
+            const K = this.kindling();
+            if (this.count(K) && this.fireFuel < FIRE_MAX - 20) push({ label: this.level === 2 ? 'ADD DRIFTWOOD TO THE FIRE' : 'ADD A STICK TO THE FIRE', fn: work(1, () => {
+              this.give(K, -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_STICK); this.fireWarned = false; sfx.fire();
+              this.say('THE FLAMES LEAP UP AROUND THE WOOD.');
             }) });
             if (this.count('LOG') && this.fireFuel < FIRE_MAX - 60) push({ label: 'ADD A LOG TO THE FIRE', fn: work(2, () => {
               this.give('LOG', -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_LOG); this.fireWarned = false; sfx.fire();
               this.say('A BIG LOG WILL BURN FOR A LONG TIME - BUT IT IS ONE LESS FOR YOUR RAFT.');
             }) });
-            if (!this.count('TORCH')) push({ label: 'MAKE A TORCH', enabled: this.count('STICK') > 0,
-              why: 'YOU NEED ANOTHER STICK TO MAKE A TORCH.',
-              fn: work(1, () => { this.give('STICK', -1); this.give('TORCH'); sfx.fire(); this.say('YOU WRAP A STICK WITH DRY GRASS AND LIGHT IT. A TORCH!'); }) });
-            if (this.count('RAW FISH')) push({ label: 'COOK FISH', fn: work(1, () => {
-              const n = this.count('RAW FISH'); this.give('RAW FISH', -n); this.give('COOKED FISH', n); sfx.fire(); this.say('THE FISH SIZZLES OVER THE COALS. DELICIOUS.');
+            if (!this.count('TORCH')) push({ label: 'MAKE A TORCH', enabled: this.count(K) > 0,
+              why: this.level === 2 ? 'YOU NEED A PIECE OF DRIFTWOOD TO MAKE A TORCH.' : 'YOU NEED ANOTHER STICK TO MAKE A TORCH.',
+              fn: work(1, () => { this.give(K, -1); this.give('TORCH'); sfx.fire(); this.say('YOU WRAP A STICK WITH DRY GRASS AND LIGHT IT. A TORCH!'); }) });
+            if (this.count('RAW FISH') || this.count('RAW SHELLFISH')) push({ label: 'COOK FOOD', fn: work(1, () => {
+              for (const [raw, done] of [['RAW FISH', 'COOKED FISH'], ['RAW SHELLFISH', 'COOKED SHELLFISH']]) { const n = this.count(raw); if (n) { this.give(raw, -n); this.give(done, n); } }
+              sfx.fire(); this.say('IT SIZZLES OVER THE COALS. DELICIOUS.');
             }) });
             push({ label: 'REST UNTIL MORNING', fn: () => this.rest() });
           }
@@ -526,6 +554,73 @@ export class Game {
               this.say('YOU LASH THE LOGS TIGHT WITH THE ROPE. A SAFE CROSSING TO THE EAST BANK!');
             }) });
           break;
+        case 'd':
+          push({ label: 'GATHER DRIFTWOOD', fn: work(2, () => {
+            this.give('DRIFTWOOD', 2); this.world[y][x] = 'b'; sfx.pickup();
+            this.say('YOU GATHER AN ARMFUL OF SUN-DRIED DRIFTWOOD. THE NEXT HIGH TIDE WILL BRING MORE.');
+          }) });
+          break;
+        case 'q':
+          push({ label: 'DRINK (+' + this.drinkGain + ')', fn: () => this.drink() });
+          break;
+        case 'S':
+          if (this.count('LINE')) push({ label: 'GO FISHING', fn: work(4, () => {
+            sfx.splash();
+            if (Math.random() < 0.4) { this.give('RAW FISH'); sfx.pickup(); this.say('A TUG ON THE LINE... A FAT SEA FISH!'); }
+            else this.say('NOTHING BITES. THE WAVES ROLL IN.');
+          }) });
+          break;
+        case 'o':
+          if (!this.tideFlooded()) push({ label: 'SEARCH THE ROCK POOL', fn: work(3, () => {
+            if (!this.flags.lensFound && !this.count('LENS') && Math.random() < 0.35) {
+              this.flags.lensFound = true; this.give('LENS'); sfx.pickup();
+              this.say('SOMETHING GLINTS UNDER THE WEED... A HEAVY GLASS LENS FROM THE LIGHTHOUSE!');
+            } else if (Math.random() < 0.55) { this.give('RAW SHELLFISH'); sfx.pickup(); this.say('YOU PRISE SOME SHELLFISH OFF THE ROCKS. COOK THEM FIRST.'); }
+            else this.say('ONLY ANEMONES AND A CROSS LITTLE CRAB.');
+          }) });
+          break;
+        case 'Z':
+          if (this.tideFlooded()) break;
+          if (this.flags.wreckPlanks > 0) push({ label: 'PRY OFF PLANKS', enabled: this.count('HATCHET') > 0, why: 'YOU NEED A TOOL TO PRY THE PLANKS LOOSE.',
+            fn: work(10, () => {
+              const n = Math.min(2, this.flags.wreckPlanks); this.flags.wreckPlanks -= n; this.give('PLANK', n); sfx.chop(); this.shake = 0.2;
+              this.say('CREAK... CRACK! YOU WRENCH ' + n + ' SOUND PLANKS FROM THE HULL. ' + (this.flags.wreckPlanks ? this.flags.wreckPlanks + ' LEFT.' : 'THAT IS THE LAST OF THEM.'));
+            }) });
+          if (!this.flags.hold) push({ label: 'SEARCH THE HOLD', fn: work(4, () => {
+            this.flags.hold = true; this.give('OIL CAN'); this.give("SHIP'S BISCUITS"); sfx.pickup();
+            this.say("IN THE FLOODED HOLD: A SEALED CAN OF LAMP OIL AND A TIN OF SHIP'S BISCUITS!");
+          }) });
+          break;
+        case 'X':
+          if (this.flags.stairs < L2.STAIRS) {
+            push({ label: 'REPAIR A STAIR (' + this.flags.stairs + '/' + L2.STAIRS + ')', enabled: this.count('PLANK') > 0,
+              why: 'THE ROTTEN STAIRS NEED PLANKS. THE WRECK ON THE REEF HAS SOUND TIMBER - AT LOW TIDE.',
+              fn: work(6, () => {
+                this.give('PLANK', -1); this.flags.stairs++; sfx.build();
+                this.say(this.flags.stairs < L2.STAIRS ? 'YOU NAIL A PLANK OVER THE GAP. ' + this.flags.stairs + ' OF ' + L2.STAIRS + ' STAIRS FIXED.' : 'THE LAST STAIR IS FIXED. YOU CAN CLIMB TO THE LAMP ROOM!');
+              }) });
+          } else if (!this.flags.lamp) {
+            if (!this.flags.lensFitted) push({ label: 'FIT THE LENS', enabled: this.count('LENS') > 0, why: 'THE LAMP HAS NO LENS. PERHAPS IT FELL... TRY THE ROCK POOLS AT LOW TIDE.',
+              fn: work(2, () => { this.give('LENS', -1); this.flags.lensFitted = true; sfx.build(); this.say('THE GREAT LENS CLICKS BACK INTO ITS BRASS FRAME.'); }) });
+            if (!this.flags.oil) push({ label: 'FILL THE LAMP WITH OIL', enabled: this.count('OIL CAN') > 0, why: 'THE LAMP IS DRY. THERE MAY BE OIL IN THE WRECK.',
+              fn: work(1, () => { this.give('OIL CAN', -1); this.flags.oil = true; sfx.splash(); this.say('YOU POUR THE OIL INTO THE LAMP RESERVOIR.'); }) });
+            push({ label: 'LIGHT THE LAMP', enabled: !!(this.flags.lensFitted && this.flags.oil && this.count('TORCH')),
+              why: !this.flags.lensFitted || !this.flags.oil ? 'THE LAMP NEEDS ITS LENS AND OIL FIRST.' : 'YOU NEED A FLAME. MAKE A TORCH AT YOUR CAMP FIRE.',
+              fn: work(2, () => {
+                this.flags.lamp = true; this.give('TORCH', -1); sfx.fanfare(); this.shake = 0.3;
+                this.say('THE LAMP ROARS INTO LIFE! ITS BEAM SWEEPS THE SEA... A SHIP TURNS TOWARDS THE LIGHT AND DROPS ANCHOR BEYOND THE REEF!');
+              }) });
+          }
+          break;
+        case 'G':
+          if (!this.flags.patched) push({ label: 'PATCH THE DINGHY', enabled: this.count('DRIFTWOOD') >= 2, why: 'YOU NEED 2 PIECES OF DRIFTWOOD TO PATCH THE HOLE.',
+            fn: work(6, () => { this.give('DRIFTWOOD', -2); this.flags.patched = true; sfx.build(); this.say('YOU PATCH THE HOLE AND FLIP THE DINGHY OVER. IT FLOATS!'); }) });
+          if (!this.count('OARS')) push({ label: 'CARVE OARS', enabled: this.count('DRIFTWOOD') >= 2 && this.count('HATCHET') > 0, why: 'YOU NEED 2 PIECES OF DRIFTWOOD AND A HATCHET.',
+            fn: work(5, () => { this.give('DRIFTWOOD', -2); this.give('OARS'); sfx.chop(); this.say('YOU SHAPE TWO ROUGH OARS FROM THE DRIFTWOOD.'); }) });
+          if (this.flags.patched) push({ label: 'ROW TO THE SHIP!', enabled: !!(this.flags.lamp && this.count('OARS')),
+            why: !this.flags.lamp ? 'THERE IS NO SHIP TO ROW TO. YOU NEED TO SIGNAL ONE FIRST.' : 'YOU NEED OARS TO ROW.',
+            fn: () => this.startRowing() });
+          break;
         case 'w': case 's': case 'g':
           if (y === CROSSING_ROW && x === CROSSING_X0 && !this.flags.crossingLogs) {
             push({ label: 'LAY A LOG (0/2)', enabled: this.count('LOG') > 0, why: 'YOU NEED LOGS TO SPAN THE CHANNEL. THE ISLAND HAS A COUPLE OF TREES.',
@@ -547,10 +642,12 @@ export class Game {
     }
 
     if (this.inCave()) push({ label: 'LEAVE THE CAVE', fn: () => this.leaveCave() });
+    if (this.count('COOKED SHELLFISH')) push({ label: 'EAT COOKED SHELLFISH', fn: () => { this.actions++; this.give('COOKED SHELLFISH', -1); this.feed(30); sfx.eat(); this.say('SALTY AND SWEET. DELICIOUS.'); this.save(); } });
+    if (this.count("SHIP'S BISCUITS")) push({ label: "EAT SHIP'S BISCUITS", fn: () => { this.actions++; this.give("SHIP'S BISCUITS", -1); this.feed(35); sfx.eat(); this.say('ROCK HARD, BUT FILLING.'); this.save(); } });
     if (this.count('COOKED FISH')) push({ label: 'EAT COOKED FISH', fn: () => { this.actions++; this.give('COOKED FISH', -1); this.feed(40); sfx.eat(); this.say('A HOT MEAL! YOUR ENERGY SOARS.'); this.save(); } });
-    if (this.count('RAW FISH') && !labels.has('COOK FISH')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
+    if (this.count('RAW FISH') && !labels.has('COOK FOOD')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
     // only on the east bank: carving one of the island's two logs would strand you
-    if (hatchet && this.count('LOG') && !this.count('PADDLE') && this.player.x >= 14) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
+    if (this.level === 1 && hatchet && this.count('LOG') && !this.count('PADDLE') && this.player.x >= 14) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
     if (this.tooTired()) for (const a of acts) {
       if (HEAVY.some(h => a.label.startsWith(h))) { a.enabled = false; a.why = 'TOO TIRED FOR HEAVY WORK. SLEEP AT THE FIRE FIRST.'; }
     }
@@ -584,6 +681,7 @@ export class Game {
     for (const [x, y] of this.snapped) if (this.world[y][x] === ',') this.world[y][x] = 'Y';
     this.snapped = [];
     this.fireFuel = Math.max(0, this.fireFuel - FIRE_NIGHT);
+    if (this.level === 2) { this.tideT = 0; this.respawnDriftwood(); }
     const burntOut = this.fireFuel <= 0;
     if (burntOut) this.flags.fire = false;
     sfx.rest();
@@ -617,6 +715,7 @@ export class Game {
   }
 
   hint() {
+    if (this.level === 2) return this.hint2();
     const f = this.flags, n = (i) => this.count(i), raft = this.raft;
     if (this.energy < 30) return 'YOUR HEALTH IS LOW. EAT ISLAND BERRIES OR COOKED FISH. WATER ONLY HELPS A LITTLE.';
     if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP AT THE CAMP FIRE BEFORE ANY MORE HEAVY WORK.';
@@ -637,11 +736,78 @@ export class Game {
     return 'EVERYTHING IS READY. LAUNCH THE RAFT FROM THE EAST SHORE!';
   }
 
+  hint2() {
+    const f = this.flags, n = (i) => this.count(i);
+    if (this.energy < 30) return 'YOUR HEALTH IS LOW. COOK SHELLFISH OR FISH, OR EAT BERRIES. THE SPRING IN THE CLIFF HAS FRESH WATER.';
+    if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP BY A LIT CAMP FIRE.';
+    if (!f.fire) return 'GATHER DRIFTWOOD FROM THE BEACH AND LIGHT A FIRE AT THE CAMP ON THE HILL.';
+    if (f.stairs < L2.STAIRS && n('PLANK') === 0) return 'THE LIGHTHOUSE STAIRS NEED PLANKS. AT LOW TIDE, WADE OUT TO THE WRECK ON THE REEF AND PRY SOME OFF.';
+    if (f.stairs < L2.STAIRS) return 'TAKE THE PLANKS TO THE LIGHTHOUSE ON THE HEADLAND AND REPAIR THE STAIRS.';
+    if (!f.hold) return 'SEARCH THE HOLD OF THE WRECK AT LOW TIDE. A LIGHTHOUSE NEEDS FUEL.';
+    if (!f.lensFitted && !n('LENS')) return 'THE LAMP IS MISSING ITS LENS. SEARCH THE ROCK POOLS AT LOW TIDE.';
+    if (!f.lamp && !n('TORCH')) return 'MAKE A TORCH AT YOUR CAMP FIRE, THEN CLIMB THE LIGHTHOUSE AND LIGHT THE LAMP.';
+    if (!f.lamp) return 'CLIMB TO THE LAMP ROOM: FIT THE LENS, FILL IT WITH OIL AND LIGHT THE LAMP.';
+    if (!f.patched || !n('OARS')) return 'THE OLD DINGHY ON THE BEACH NEEDS PATCHING, AND YOU WILL NEED OARS. DRIFTWOOD WILL DO FOR BOTH.';
+    return 'THE SHIP IS WAITING! ROW OUT FROM THE DINGHY ON THE BEACH.';
+  }
+
+  respawnDriftwood() {
+    for (const [x, y] of this.driftSpots || []) if (this.world[y][x] === 'b') this.world[y][x] = 'd';
+  }
+
+  // after the rapids: set up the lighthouse island (and save) before the interlude screen
+  levelComplete() {
+    this.level = 2;
+    this.world = buildWorld2();
+    this.driftSpots = [];
+    for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) if (this.world[y][x] === 'd') this.driftSpots.push([x, y]);
+    const keep = ['HATCHET', 'FLINT', 'LINE', 'RAW FISH', 'COOKED FISH'];
+    const inv = {}; for (const k of keep) if (this.inv[k]) inv[k] = this.inv[k];
+    this.inv = inv;
+    this.flags = { fire: false, everLit: false, stairs: 0, wreckPlanks: L2.WRECK_PLANKS, hold: false, lensFound: false, lensFitted: false, oil: false, lamp: false, patched: false };
+    this.emptyBushes = {}; this.snapped = []; this.fireFuel = 0; this.fireWarned = false;
+    this.tideT = 0; this.day++;
+    this.energy = Math.max(this.energy, 70); this.stamina = Math.max(this.stamina, 60);
+    this.player = this.makePlayer('world', L2.START.x, L2.START.y);
+    this.focus = null;
+    this.messages = [];
+    this.say('THE RIVER SWEPT YOU PAST AN EMPTY JETTY AND OUT TO SEA. YOU WASH UP ON A SMALL ROCKY ISLAND WITH A DARK LIGHTHOUSE.');
+    this.say('LIGHT THE LIGHTHOUSE TO SIGNAL A SHIP. WATCH THE TIDES!');
+    this.save();
+    this.setMode('levelup');
+  }
+
+  startRowing() {
+    this.actions++;
+    sfx.splash();
+    this.r = { sea: true, dist: 0, len: SEA_LEN, x: 160, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    this.say('YOU PUSH THE DINGHY THROUGH THE SURF AND PULL FOR THE GAP IN THE REEF. STEER CLEAR OF THE ROCKS AND BREAKERS!');
+    this.setMode('rapids');
+  }
+
+  wreckDinghy() {
+    this.flags.patched = false;
+    this.player = this.makePlayer('world', L2.BEACH.x, L2.BEACH.y);
+    this.setMode('play');
+    if (Math.random() < DROWN_CHANCE) {
+      this.lives--;
+      sfx.collapse(); this.shake = 0.5;
+      if (this.lives <= 0) { this.say('THE WAVES DRAG YOU UNDER... YOU NEVER SURFACE.'); this.gameOver('DROWNED'); return; }
+      this.energy = Math.min(this.energy, 40); this.stamina = Math.min(this.stamina, 30);
+      this.say('A WAVE ROLLS YOU UNDER! YOU NEARLY DROWN BEFORE WASHING ASHORE. ' + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
+    } else {
+      this.day++;
+      this.energy = Math.min(this.energy, 60); this.stamina = Math.min(this.stamina, 50);
+    }
+    this.say('THE DINGHY WASHES UP HOLED AGAIN. PATCH IT WITH DRIFTWOOD AND TRY ONCE MORE.');
+    this.save();
+  }
+
   // ---------------------------------------------------------------- rapids
   startRapids() {
     this.actions++;
     sfx.splash();
-    const len = 5600, v = this.raft.vines;
+    const len = RIVER_LEN, v = this.raft.vines;
     const maxHp = v >= 2 ? 3 : 1;
     // no vines: one hit, and it WILL come apart. one vine: one hit, and a 50% chance it drifts apart
     let breakAt = null;
@@ -656,7 +822,13 @@ export class Game {
     this.setMode('rapids');
   }
 
-  river(wy) {
+  river(wy, sea) {
+    if (sea) {
+      // a channel through the reef that narrows as you near the ship
+      const cx = 160 + 40 * Math.sin(wy / 260) + 16 * Math.sin(wy / 83 + 2);
+      const half = 66 + 16 * Math.sin(wy / 190) - Math.min(14, wy / 300);
+      return { cx, half };
+    }
     const cx = 160 + 52 * Math.sin(wy / 310) + 22 * Math.sin(wy / 97 + 1.3);
     const half = 76 + 18 * Math.sin(wy / 233) - Math.min(18, wy / 400);
     return { cx, half };
@@ -666,7 +838,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) this.win(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.sea) this.win(); else this.levelComplete(); } else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -682,7 +854,7 @@ export class Game {
     let steer = 0;
     if (r.noPaddle) {
       // helpless: the current swings the raft from bank to bank
-      const want = this.river(r.dist).cx + Math.sin(this.time * 0.9 + r.drift) * this.river(r.dist).half * 1.1;
+      const want = this.river(r.dist, r.sea).cx + Math.sin(this.time * 0.9 + r.drift) * this.river(r.dist, r.sea).half * 1.1;
       steer = clamp((want - r.x) / 40, -1, 1) * 0.7;
     } else for (const p of this.pointers.values()) {
       if (p.y >= VIEW_Y && p.y < VIEW_Y + VIEW_H && p.x < W) steer = clamp((p.x - r.x) / 30, -1, 1);
@@ -694,7 +866,7 @@ export class Game {
     if (r.inv > 0) r.inv -= dt;
 
     const RY = VIEW_H - 64; // raft screen y
-    const here = this.river(r.dist);
+    const here = this.river(r.dist, r.sea);
     if (Math.abs(r.x - here.cx) > here.half - 10) {
       r.x = here.cx + Math.sign(r.x - here.cx) * (here.half - 10);
       r.vx *= -0.4;
@@ -703,7 +875,7 @@ export class Game {
 
     // spawn obstacles ahead
     while (r.nextSpawn < r.dist + 260 && r.nextSpawn < r.len - 200) {
-      const rv = this.river(r.nextSpawn);
+      const rv = this.river(r.nextSpawn, r.sea);
       const kind = Math.random() < 0.65 ? 'rock' : 'log';
       r.obs.push({ kind, wy: r.nextSpawn, x: rv.cx + (Math.random() * 2 - 1) * (rv.half - 16), vx: kind === 'log' ? (Math.random() < 0.5 ? -20 : 20) : 0 });
       r.nextSpawn += Math.max(58, 110 - r.dist / 90) + Math.random() * 45;
@@ -711,20 +883,20 @@ export class Game {
     for (const o of r.obs) {
       if (o.vx) {
         o.x += o.vx * dt;
-        const rv = this.river(o.wy);
+        const rv = this.river(o.wy, r.sea);
         if (Math.abs(o.x - rv.cx) > rv.half - 14) o.vx = -o.vx;
       }
       const sy = RY - (o.wy - r.dist);
       if (!o.hit && Math.abs(sy - RY) < 11 && Math.abs(o.x - r.x) < (o.kind === 'log' ? 14 : 10)) {
         o.hit = true;
-        this.hit(o.kind === 'rock' ? 'CRUNCH! YOU HIT A ROCK!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
+        this.hit(o.kind === 'rock' ? 'CRUNCH! YOU HIT A ROCK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
       }
     }
     r.obs = r.obs.filter(o => o.wy > r.dist - 60);
     if (r.dist >= r.len) {
       r.done = 0.001;
       sfx.fanfare();
-      this.say('CALM WATER... A JETTY AND HUTS! THE RIVER SETTLEMENT!');
+      this.say(r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
     }
   }
 
@@ -733,8 +905,9 @@ export class Game {
     if (r.inv > 0 || r.done) return;
     r.hp--; r.inv = 1.8; this.shake = 0.4; this.flash = 0.25;
     sfx.crash();
-    this.say(msg + (r.hp > 0 ? ' THE RAFT HOLDS... BARELY.' : ''));
-    if (r.hp <= 0) { r.done = 0.001; this.say('THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
+    const boat = r.sea ? 'DINGHY' : 'RAFT';
+    this.say(msg + (r.hp > 0 ? ' THE ' + boat + ' HOLDS... BARELY.' : ''));
+    if (r.hp <= 0) { r.done = 0.001; this.say(r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
   }
 
   wreckRaft() {
@@ -827,6 +1000,7 @@ export class Game {
 
     if (this.mode === 'play') {
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
+      if (this.level === 2) this.updateTide(dt);
       if (this.flags.fire) {
         this.fireFuel -= dt;
         if (!this.fireWarned && this.fireFuel < FIRE_LOW) {
@@ -843,6 +1017,47 @@ export class Game {
       this.updatePlayer(dt);
     }
     else if (this.mode === 'rapids') this.updateRapids(dt);
+  }
+
+  updateTide(dt) {
+    const before = this.tidePhase()[0];
+    this.tideT += dt;
+    const now = this.tidePhase()[0];
+    if (before === now) return;
+    if (now === 'rising') { sfx.splash(); this.say('THE TIDE IS TURNING! GET OFF THE FLATS BEFORE IT FLOODS.'); }
+    if (now === 'high') {
+      sfx.splash();
+      const p = this.player;
+      if (this.tileAt(p.x, p.y) === 't') {
+        // swept back to the beach
+        p.path = []; p.stepFrom = null;
+        const path = this.findPathAny(p.x, p.y);
+        const dest = path || [L2.BEACH.x, L2.BEACH.y];
+        this.player = this.makePlayer('world', dest[0], dest[1]);
+        this.energy = Math.max(1, this.energy - 15); this.stamina = Math.max(1, this.stamina - 20);
+        this.shake = 0.5; this.flash = 0.2;
+        this.say('THE SEA RUSHES IN AND KNOCKS YOU OFF YOUR FEET! YOU ARE DRAGGED, SOAKED AND BRUISED, BACK TO THE BEACH.');
+      } else this.say('HIGH TIDE. THE FLATS, ROCK POOLS AND WRECK ARE UNDER WATER.');
+    }
+    if (now === 'low') { this.respawnDriftwood(); this.say('THE TIDE IS OUT. FRESH DRIFTWOOD HAS WASHED UP ON THE BEACH.'); }
+    this.save();
+  }
+
+  // nearest dry tile (breadth-first), used when the tide sweeps you off the flats
+  findPathAny(sx, sy) {
+    const seen = new Set([sy * SW + sx]), q = [[sx, sy]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      for (const [dx, dy] of DIRS) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= SW || ny >= SH || seen.has(ny * SW + nx)) continue;
+        seen.add(ny * SW + nx);
+        const t = this.world[ny][nx];
+        if (walkable(t)) return [nx, ny];
+        if (t === 't' || t === 'o' || t === 'Z') q.push([nx, ny]);
+      }
+    }
+    return null;
   }
 
   updatePlayer(dt) {
@@ -888,6 +1103,7 @@ export class Game {
     else if (this.mode === 'rapids') this.renderRapids();
     else if (this.mode === 'win') this.renderWin();
     else if (this.mode === 'over') this.renderOver();
+    else if (this.mode === 'levelup') this.renderLevelUp();
 
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
@@ -925,7 +1141,7 @@ export class Game {
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
-        drawText(b, 'RAFT', 100, 1, PAL[C.lgrey], 2);
+        drawText(b, this.r.sea ? 'BOAT' : 'RAFT', 100, 1, PAL[C.lgrey], 2);
         drawText(b, s, 154, 1, PAL[C.lred], 2);
       }
     } else {
@@ -1072,6 +1288,7 @@ export class Game {
         b.fillRect(fx + 12, fy + 15, 4, 1); b.fillRect(fx + 15, fy + 12, 1, 4);
       }
     }
+    if (this.level === 2) this.drawLevel2Extras();
     // path target marker
     const p = this.player;
     if (p.path.length) {
@@ -1106,8 +1323,54 @@ export class Game {
     this.drawButtons(this.contextActions());
   }
 
+  drawShip(x, y, flag) {
+    // an original little two-masted ship, drawn with blocks
+    const b = this.b;
+    const f = (c, xx, yy, w, h) => { b.fillStyle = PAL[c]; b.fillRect(x + xx, y + yy, w, h); };
+    f(C.white, 10, 2, 2, 22); f(C.white, 26, 6, 2, 18);          // masts
+    f(C.lgrey, 2, 4, 8, 14); f(C.white, 12, 4, 8, 14);            // fore sails
+    f(C.lgrey, 20, 8, 6, 12); f(C.white, 28, 8, 6, 12);           // aft sails
+    if (flag) { f(C.red, 12, 0, 6, 3); }
+    f(C.brown, 0, 24, 40, 4); f(C.orange, 2, 28, 36, 4); f(C.brown, 4, 32, 32, 2); // hull
+    f(C.yellow, 6, 26, 2, 2); f(C.yellow, 14, 26, 2, 2); f(C.yellow, 22, 26, 2, 2); f(C.yellow, 30, 26, 2, 2);
+    b.fillStyle = PAL[C.white]; if (Math.floor(this.time * 4) % 2) { b.fillRect(x - 2, y + 34, 6, 2); b.fillRect(x + 36, y + 34, 6, 2); }
+  }
+
+  drawLevel2Extras() {
+    const b = this.b;
+    if (this.flags.lamp) {
+      // sweeping beam from the lamp room
+      const lx = 14 * TILE + 8, ly = 1 * TILE + 6;
+      const a = this.time * 1.4;
+      for (const side of [0, Math.PI]) {
+        const dx = Math.cos(a + side), dy = Math.sin(a + side) * 0.5;
+        for (let i = 3; i < 26; i++) {
+          if (i % 2) continue;
+          const px = Math.round((lx + dx * i * 6) / 2) * 2, py = Math.round((ly + dy * i * 6) / 2) * 2;
+          b.fillStyle = PAL[i < 10 ? C.white : C.yellow];
+          b.fillRect(px, py, 2, 2);
+        }
+      }
+      this.drawShip(L2.SHIP.x * TILE - 4, L2.SHIP.y * TILE - 8, true);
+    }
+    // tide indicator, bottom-right of the map
+    const [ph, left] = this.tidePhase();
+    const txt = 'TIDE: ' + ph.toUpperCase() + ' ' + Math.ceil(left);
+    const col = ph === 'low' ? (left < 10 && Math.floor(this.time * 4) % 2 ? C.yellow : C.lgreen) : ph === 'rising' ? (Math.floor(this.time * 4) % 2 ? C.lred : C.yellow) : C.lblue;
+    const w = txt.length * CHAR_W + 6;
+    b.fillStyle = PAL[C.black]; b.fillRect(W - w, VIEW_H - 9, w, 9);
+    drawText(b, txt, W - w + 3, VIEW_H - 8, PAL[col], 1);
+  }
+
   placeName() {
     const p = this.player;
+    if (this.level === 2) {
+      const t = this.tileAt(p.x, p.y);
+      if (t === 't') return 'TIDAL FLATS';
+      if (p.y <= 3 && p.x >= 11) return 'THE HEADLAND';
+      if (t === 'b') return 'THE BEACH';
+      return 'LIGHTHOUSE ISLAND';
+    }
     if (this.inCave()) return 'THE CAVE';
     if (this.tileAt(p.x, p.y) === '=') return 'LOG BRIDGE';
     if (p.x <= 5) return 'WEST BANK';
@@ -1167,6 +1430,29 @@ export class Game {
       }
       case '_': G('w'); S('looselogs'); break;
       case 'H': G('cavefloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
+      // ---- level 2
+      case 'S': G('w'); break;
+      case 't': case 'o': case 'Z': {
+        const [ph] = this.tidePhase();
+        const wet = ph === 'high' || ph === 'falling' || (ph === 'rising' && Math.floor(this.time * 2 + wx + wy) % 3 === 0);
+        G(wet ? 's' : 'wetsand');
+        if (t === 'o') S('rockpool');
+        if (t === 'Z') S('wreck');
+        break;
+      }
+      case 'd': G('sand'); S('driftwood'); break;
+      case 'G': G('sand'); S(this.flags.patched ? 'dinghyFixed' : 'dinghy'); break;
+      case 'X': G('grass'); S('lighthouse'); break;
+      case 'x': G('grass'); S(this.flags.lamp && Math.floor(this.time * 3) % 2 ? 'lampOn' : this.flags.lamp ? 'lampOn' : 'lampOff'); break;
+      case 'P': G('grass'); S('palm'); break;
+      case 'R': G('sand'); S('rock'); break;
+      case 'q': {
+        G('cliff');
+        const fr = Math.floor(this.time * 6);
+        for (let yy = 4; yy < 16; yy += 2) { b.fillStyle = PAL[(yy + fr) % 4 === 0 ? C.white : C.cyan]; b.fillRect(x + 7, y + yy, 2, 2); }
+        b.fillStyle = PAL[C.cyan]; b.fillRect(x + 4, y + 14, 8, 2);
+        break;
+      }
       default: G('grass');
     }
   }
@@ -1198,19 +1484,20 @@ export class Game {
     // draw in 2px rows (fat pixels)
     for (let sy = 0; sy < VIEW_H; sy += 2) {
       const wy = r.dist + (RY - sy);
-      const { cx, half } = this.river(wy);
+      const { cx, half } = this.river(wy, r.sea);
       const l = Math.round(cx - half), rr = Math.round(cx + half);
       const yy = VIEW_Y + sy;
       // banks
       const row = Math.floor(wy / 2);
-      b.fillStyle = PAL[C.green]; b.fillRect(0, yy, l - 6, 2); b.fillRect(rr + 6, yy, W - rr - 6, 2);
-      b.fillStyle = PAL[C.yellow]; b.fillRect(l - 6, yy, 6, 2); b.fillRect(rr, yy, 6, 2);
+      const sea = r.sea;
+      b.fillStyle = PAL[sea ? C.dgrey : C.green]; b.fillRect(0, yy, l - 6, 2); b.fillRect(rr + 6, yy, W - rr - 6, 2);
+      b.fillStyle = PAL[sea ? ((row + Math.floor(this.time * 6)) % 3 ? C.lblue : C.white) : C.yellow]; b.fillRect(l - 6, yy, 6, 2); b.fillRect(rr, yy, 6, 2);
       b.fillStyle = PAL[C.blue]; b.fillRect(l, yy, rr - l, 2);
       // bank texture
       for (let k = 0; k < 4; k++) {
         const h1 = hash(row, k, 11);
         if (h1 < 0.5) {
-          b.fillStyle = PAL[h1 < 0.15 ? C.lgreen : h1 < 0.3 ? C.dgrey : C.lgreen];
+          b.fillStyle = PAL[r.sea ? (h1 < 0.2 ? C.grey : C.black) : h1 < 0.15 ? C.lgreen : h1 < 0.3 ? C.dgrey : C.lgreen];
           const side = k % 2 ? hash(row, k, 12) * (l - 8) : rr + 8 + hash(row, k, 12) * (W - rr - 8);
           b.fillRect(Math.floor(side / 2) * 2, yy, 2, 2);
         }
@@ -1226,17 +1513,17 @@ export class Game {
       }
       b.fillStyle = PAL[C.lblue]; b.fillRect(l, yy, 2, 2); b.fillRect(rr - 2, yy, 2, 2);
     }
-    // trees along banks every so often
+    // trees along banks (or reef rocks at sea) every so often
     const step = 48;
     const base = Math.floor((r.dist - 40) / step);
     for (let i = base; i < base + 6; i++) {
       const wy = i * step;
       const sy = RY - (wy - r.dist);
-      const { cx, half } = this.river(wy);
+      const { cx, half } = this.river(wy, r.sea);
       for (const side of [-1, 1]) {
         const off = 16 + hash(i, side + 5, 31) * 50;
         const tx = side < 0 ? cx - half - 6 - off : cx + half + 6 + off - 16;
-        if (hash(i, side, 32) < 0.7) this.b.drawImage(sprite('tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
+        if (hash(i, side, 32) < 0.7) this.b.drawImage(sprite(r.sea ? 'rock' : 'tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
       }
     }
     if (!withRaft) return;
@@ -1249,6 +1536,13 @@ export class Game {
         const foam = Math.floor(this.time * 8) % 2;
         b.fillRect(Math.round(o.x) - 9, VIEW_Y + sy + 3 + foam, 4, 2); b.fillRect(Math.round(o.x) + 5, VIEW_Y + sy + 3 + (1 - foam), 4, 2);
         b.drawImage(sprite('rock'), Math.round(o.x - 8), Math.round(VIEW_Y + sy - 12));
+      } else if (r.sea) {
+        // a breaking wave crest
+        const ph = Math.floor(this.time * 8) % 2;
+        b.fillStyle = PAL[C.lblue]; b.fillRect(Math.round(o.x) - 14, VIEW_Y + sy - 2, 28, 4);
+        b.fillStyle = PAL[C.white];
+        for (let k = -14; k < 14; k += 4) b.fillRect(Math.round(o.x) + k + ph * 2, VIEW_Y + sy - 4, 2, 2);
+        b.fillRect(Math.round(o.x) - 12, VIEW_Y + sy - 2, 24, 2);
       } else {
         b.drawImage(sprite('floatlog'), Math.round(o.x - 8), Math.round(VIEW_Y + sy - 8));
         b.drawImage(sprite('floatlog'), Math.round(o.x), Math.round(VIEW_Y + sy - 8));
@@ -1256,8 +1550,11 @@ export class Game {
     }
     // the settlement at the finish
     const finishSy = RY - (r.len - r.dist);
-    if (finishSy > -40) {
-      const { cx, half } = this.river(r.len);
+    if (finishSy > -40 && r.sea) {
+      const { cx } = this.river(r.len, r.sea);
+      this.drawShip(Math.round(cx - 20), Math.round(VIEW_Y + finishSy - 40), true);
+    } else if (finishSy > -40) {
+      const { cx, half } = this.river(r.len, r.sea);
       const dx = Math.round(cx + half - 30);
       for (let i = 0; i < 3; i++) b.drawImage(sprite('dock'), dx + i * 16 - 16, Math.round(VIEW_Y + finishSy - 8));
       b.drawImage(sprite('hut'), Math.round(cx + half + 12), Math.round(VIEW_Y + finishSy - 30));
@@ -1271,7 +1568,11 @@ export class Game {
       const bob = Math.round(Math.sin(this.time * 6));
       b.fillStyle = PAL[C.white];
       if (Math.floor(this.time * 10) % 2) b.fillRect(Math.round(r.x) - 8, VIEW_Y + RY + 7, 16, 2);
-      b.drawImage(sprite(nm), Math.round(r.x - 8), VIEW_Y + RY - 8 + bob);
+      if (r.sea) {
+        // castaway (top half of the sprite) sitting in the dinghy
+        b.drawImage(sprite(nm), 0, 0, 16, 8, Math.round(r.x - 8), VIEW_Y + RY - 10 + bob, 16, 8);
+        b.drawImage(sprite('dinghyFixed'), Math.round(r.x - 8), VIEW_Y + RY - 14 + bob);
+      } else b.drawImage(sprite(nm), Math.round(r.x - 8), VIEW_Y + RY - 8 + bob);
     }
   }
 
@@ -1309,6 +1610,26 @@ export class Game {
     }
   }
 
+  // ---------- level 1 complete
+  renderLevelUp() {
+    const b = this.b;
+    this.statusBar();
+    b.save();
+    b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
+    this.drawRiverScene({ dist: this.time * 30, x: 160, sea: true }, false);
+    b.restore();
+    b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 40, 280, 150);
+    b.fillStyle = PAL[C.lgreen]; b.fillRect(20, VIEW_Y + 40, 280, 2); b.fillRect(20, VIEW_Y + 188, 280, 2);
+    const ramp = [C.yellow, C.white, C.cyan, C.lgreen];
+    drawText(b, 'LEVEL 1 COMPLETE!', 58, VIEW_Y + 54, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
+    drawText(b, 'YOU ESCAPED THE RIVER', 34, VIEW_Y + 84, PAL[C.white], 2);
+    drawText(b, 'IN ' + this.day + ' DAYS.', 34, VIEW_Y + 104, PAL[C.white], 2);
+    drawText(b, 'LEVEL 2:', 34, VIEW_Y + 134, PAL[C.yellow], 2);
+    drawText(b, 'THE LIGHTHOUSE', 34, VIEW_Y + 154, PAL[C.yellow], 2);
+    this.messagePanel();
+    this.drawButtons([{ label: 'CONTINUE TO LEVEL 2', fn: () => this.setMode('play') }]);
+  }
+
   // ---------- game over
   renderOver() {
     const b = this.b;
@@ -1335,13 +1656,14 @@ export class Game {
     this.statusBar();
     b.save();
     b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
-    this.drawRiverScene({ dist: this.time * 8, x: 160 }, false);
+    this.drawRiverScene({ dist: this.time * 8, x: 160, sea: true }, false);
     b.restore();
+    this.drawShip(140, VIEW_Y + 200, true);
     b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 24, 280, 128);
     b.fillStyle = PAL[C.yellow]; b.fillRect(20, VIEW_Y + 24, 280, 2); b.fillRect(20, VIEW_Y + 150, 280, 2);
     const ramp = [C.yellow, C.white, C.cyan, C.lgreen];
-    drawText(b, 'YOU ESCAPED!', 88, VIEW_Y + 36, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
-    drawText(b, 'DAYS ON THE RIVER: ' + this.day, 52, VIEW_Y + 66, PAL[C.white], 2);
+    drawText(b, 'RESCUED!', 112, VIEW_Y + 36, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
+    drawText(b, 'DAYS SURVIVED: ' + this.day, 52, VIEW_Y + 66, PAL[C.white], 2);
     drawText(b, 'ACTIONS TAKEN: ' + this.actions, 52, VIEW_Y + 86, PAL[C.white], 2);
     const rank = this.day <= 2 ? 'MASTER RAFTER' : this.day <= 4 ? 'RIVER GUIDE' : this.day <= 7 ? 'SURVIVOR' : 'CASTAWAY';
     drawText(b, 'RANK: ' + rank, 52, VIEW_Y + 116, PAL[C.yellow], 2);

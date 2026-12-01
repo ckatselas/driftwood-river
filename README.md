@@ -24,6 +24,16 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 
 Progress saves automatically in the browser.
 
+## Level 2: The Lighthouse
+Make it through the rapids and the river carries you out to sea, onto a small rocky island with a dark lighthouse. You keep your hatchet, flint and fishing line.
+- **Driftwood** from the beach is your kindling for fires and torches. More washes up with every tide.
+- **Tides:** the tidal flats, rock pools and shipwreck can only be reached at low tide. The tide countdown is shown at the bottom-right of the map. Get caught out there when it comes in and you'll be swept ashore, losing Health and Energy.
+- **Shipwreck:** pry off planks (heavy work) and search the hold for lamp oil.
+- **Rock pools:** shellfish to cook, and somewhere a lost lens.
+- **Lighthouse:** repair 4 rotten stairs with planks, fit the lens, fill the lamp with oil, and light it with a torch to signal a ship.
+- **Dinghy:** patch it and carve oars from driftwood, then row through the reef to the ship.
+- Fresh water comes only from the spring in the cliffs. The sea is too salty to drink.
+
 ## Run locally
 ```
 npm install
