@@ -7,13 +7,14 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
 // Modes:
 //   (default)  -> dist/          normal multi-file build for GitHub Pages
 //   single     -> dist-single/   one self-contained index.html
-//   level3     -> dist-level3/   self-contained preview with Level 3 unlocked
+//   level3/4   -> dist-levelN/   self-contained preview with that level unlocked
 export default defineConfig(({ mode }) => {
-  const single = mode === 'single' || mode === 'level3';
+  const preview = /^level(\d)$/.exec(mode);
+  const single = mode === 'single' || !!preview;
   return {
     base: './',
     plugins: single ? [react(), viteSingleFile()] : [react()],
-    define: { __START_LEVEL__: mode === 'level3' ? 3 : 0 },
-    build: { outDir: mode === 'level3' ? 'dist-level3' : single ? 'dist-single' : 'dist' },
+    define: { __START_LEVEL__: preview ? Number(preview[1]) : 0 },
+    build: { outDir: preview ? 'dist-' + mode : single ? 'dist-single' : 'dist' },
   };
 });

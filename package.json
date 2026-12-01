@@ -6,7 +6,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:single": "vite build --mode single",
-    "build:level3": "vite build --mode level3"
+    "build:level3": "vite build --mode level3",
+    "build:level4": "vite build --mode level4"
   },
   "dependencies": {
     "react": "^19.3.1",
