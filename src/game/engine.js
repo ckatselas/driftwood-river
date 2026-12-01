@@ -209,7 +209,11 @@ export class Game {
   completedLevel() { try { return parseInt(localStorage.getItem(PROGRESS_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
   markCompleted(level) { try { if (level > this.completedLevel()) localStorage.setItem(PROGRESS_KEY, String(level)); } catch (e) { /* ignore */ } }
   // first level not yet completed (there are 2 levels, so at most 2)
-  firstOpenLevel() { return Math.min(3, this.completedLevel() + 1); }
+  firstOpenLevel() {
+    // preview builds can unlock a level straight away
+    const preview = typeof __START_LEVEL__ !== 'undefined' ? __START_LEVEL__ : 0;
+    return Math.min(3, Math.max(preview, this.completedLevel() + 1));
+  }
   startPos() { return this.level === 3 ? L3.RESPAWN : this.level === 2 ? L2.START : START; }
   // start a brand new game at a given level
   startAt(level) {
@@ -1491,9 +1495,12 @@ export class Game {
       list.push({ label: this.helpPage < 2 ? 'NEXT' : 'GOT IT', fn: () => { this.helpPage = this.helpPage < 2 ? this.helpPage + 1 : -1; } });
     } else {
       if (this.hasSave()) list.push({ label: 'CONTINUE', fn: () => { if (!this.load()) this.newGame(); } });
-      list.push({ label: 'NEW GAME', fn: () => this.newGame() });
       const open = this.firstOpenLevel();
-      if (open >= 2) list.push({ label: 'START AT LEVEL ' + open, fn: () => this.startAt(open) });
+      const preview = typeof __START_LEVEL__ !== 'undefined' && __START_LEVEL__ > 0;
+      // preview builds lead with the unlocked level
+      if (preview) list.unshift({ label: 'PLAY LEVEL ' + open, fn: () => this.startAt(open) });
+      list.push({ label: 'NEW GAME', fn: () => this.newGame() });
+      if (open >= 2 && !preview) list.push({ label: 'START AT LEVEL ' + open, fn: () => this.startAt(open) });
       list.push({ label: 'HOW TO PLAY', fn: () => { this.helpPage = 0; } });
       if (list.length < this.maxButtons) list.push({ label: isMuted() ? 'SOUND: OFF' : 'SOUND: ON', fn: () => setMuted(!isMuted()) });
     }
