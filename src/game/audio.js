@@ -4,6 +4,38 @@ let ctx = null, master = null, musicGain = null, sfxGain = null, noiseBuf = null
 let pulse25 = null, pulse12 = null;
 let muted = false;
 
+// ---- play through the iPhone silent switch ----
+// iOS treats Web Audio as "ambient" sound, which the ring/silent switch mutes.
+// Asking for a "playback" session (iOS 17+) — or, on older iOS, keeping a
+// silent <audio> element looping — makes the game audible like a video app.
+let keepAlive = null;
+function silentWavUrl() {
+  const rate = 8000, n = rate / 2; // half a second of silence
+  const buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function ignoreSilentSwitch() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* unsupported */ }
+  try {
+    if (!keepAlive) {
+      keepAlive = document.createElement('audio');
+      keepAlive.src = silentWavUrl();
+      keepAlive.loop = true;
+      keepAlive.setAttribute('playsinline', '');
+      keepAlive.setAttribute('x-webkit-airplay', 'deny');
+      keepAlive.preload = 'auto';
+    }
+    const p = keepAlive.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* ignore */ }
+}
+
 function makePulse(duty) {
   const n = 64, real = new Float32Array(n), imag = new Float32Array(n);
   for (let k = 1; k < n; k++) { real[k] = (2 / (k * Math.PI)) * Math.sin(2 * k * Math.PI * duty); imag[k] = (2 / (k * Math.PI)) * (1 - Math.cos(2 * k * Math.PI * duty)); }
@@ -11,6 +43,7 @@ function makePulse(duty) {
 }
 
 export function unlockAudio() {
+  if (!backgrounded && !muted) ignoreSilentSwitch();
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -35,15 +68,18 @@ export function unlockAudio() {
 let backgrounded = false;
 export function suspendAudio() {
   backgrounded = true;
+  if (keepAlive) keepAlive.pause();
   if (ctx && ctx.state === 'running') ctx.suspend();
 }
 export function resumeAudio() {
   backgrounded = false;
+  if (keepAlive && !muted) ignoreSilentSwitch();
   if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
 }
 
 export function setMuted(m) {
   muted = m;
+  if (keepAlive) { if (m) keepAlive.pause(); else ignoreSilentSwitch(); }
   if (master) master.gain.setTargetAtTime(m ? 0 : 0.5, ctx.currentTime, 0.02);
 }
 export function isMuted() { return muted; }
