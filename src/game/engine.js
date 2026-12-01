@@ -453,7 +453,8 @@ export class Game {
               this.give(K, -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_STICK); this.fireWarned = false; sfx.fire();
               this.say('THE FLAMES LEAP UP AROUND THE WOOD.');
             }) });
-            if (this.count('LOG') && this.fireFuel < FIRE_MAX - 60) push({ label: 'ADD A LOG TO THE FIRE', fn: work(2, () => {
+            // not until the east crossing is finished: the island's two logs are needed for it
+            if (this.count('LOG') && this.flags.crossing === 2 && this.fireFuel < FIRE_MAX - 60) push({ label: 'ADD A LOG TO THE FIRE', fn: work(2, () => {
               this.give('LOG', -1); this.fireFuel = Math.min(FIRE_MAX, this.fireFuel + FIRE_LOG); this.fireWarned = false; sfx.fire();
               this.say('A BIG LOG WILL BURN FOR A LONG TIME - BUT IT IS ONE LESS FOR YOUR RAFT.');
             }) });
