@@ -20,6 +20,10 @@ const TIRED_LIMIT = 20;       // below this ENERGY, heavy work is impossible
 const TIRED_WARN = 32;        // warn the player when energy drops below this
 const HEAVY = ['CHOP TREE FOR A LOG', 'CHOP THE DEAD TREE', 'GO FISHING', 'PLACE A LOG', 'LAY A LOG', 'LAY ANOTHER LOG', 'CARVE A PADDLE', 'REPAIR RAFT', 'PRY OFF PLANKS', 'REPAIR A STAIR', 'CARVE OARS', 'PATCH THE DINGHY'];
 const RAFT_LOGS = 6;
+const POISON_CHANCE = 0.8;    // level 2 island berries
+const POISON_TICKS = 5;       // how many times the poison bites
+const POISON_EVERY = 4;       // seconds between bites
+const POISON_DMG = 4;         // health lost per bite
 const RIVER_LEN = 4200;       // rapids length (shorter than before)
 const SEA_LEN = 3400;         // rowing out to the ship
 // tide cycle (seconds of play): low -> rising -> high -> falling
@@ -158,6 +162,7 @@ export class Game {
   newGame() {
     this.level = 1;
     this.tideT = 0;
+    this.poison = 0; this.poisonT = 0;
     this.world = buildWorld();
     this.inv = {};
     this.flags = { wreck: false, fire: false, chest: false, bridge: false, crossing: 0, crossingLogs: 0 };
@@ -192,7 +197,7 @@ export class Game {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
         world: this.world.map(r => r.join('')),
-        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, fireFuel: this.fireFuel, snapped: this.snapped, lives: this.lives, level: this.level, tideT: this.tideT, driftSpots: this.driftSpots,
+        inv: this.inv, flags: this.flags, raft: this.raft, bushes: this.emptyBushes, day: this.day, energy: this.energy, stamina: this.stamina, fireFuel: this.fireFuel, snapped: this.snapped, lives: this.lives, poison: this.poison, level: this.level, tideT: this.tideT, driftSpots: this.driftSpots,
         actions: this.actions, p: { map: this.player.map, x: this.player.x, y: this.player.y },
       }));
     } catch (e) { /* storage unavailable */ }
@@ -209,7 +214,7 @@ export class Game {
       this.day = d.day; this.energy = d.energy; this.stamina = d.stamina ?? 100; this.tiredWarned = false;
       this.fireFuel = d.fireFuel ?? (d.flags.fire ? FIRE_LIGHT : 0); this.fireWarned = false; this.snapped = d.snapped || []; this.actions = d.actions || 0; this.lives = d.lives || MAX_LIVES;
       this.drinkGain = DRINK_MAX; this.lastDrink = -999;
-      this.level = d.level || 1; this.tideT = d.tideT || 0; this.driftSpots = d.driftSpots || [];
+      this.level = d.level || 1; this.tideT = d.tideT || 0; this.poison = d.poison || 0; this.poisonT = POISON_EVERY; this.driftSpots = d.driftSpots || [];
       this.player = this.makePlayer(d.p.map, d.p.x, d.p.y);
       this.messages = [];
       this.focus = null;
@@ -493,7 +498,17 @@ export class Game {
           break;
         case 'B':
           if (!this.emptyBushes[k]) push({ label: 'EAT BERRIES', fn: () => {
-            this.actions++; this.emptyBushes[k] = true; this.feed(25); sfx.eat(); this.say('SWEET AND JUICY. YOU FEEL STRONGER.'); this.save();
+            this.actions++; this.emptyBushes[k] = true; sfx.eat();
+            if (this.level === 2 && Math.random() < POISON_CHANCE) {
+              // the island's berries are mostly bad news
+              this.feed(5); this.poison = POISON_TICKS; this.poisonT = POISON_EVERY;
+              sfx.error(); this.flash = 0.2;
+              this.say('BITTER... YOUR STOMACH LURCHES. THOSE BERRIES WERE POISONOUS!');
+            } else {
+              this.feed(25);
+              this.say(this.level === 2 ? 'YOU GOT LUCKY - THESE ONES WERE SWEET. YOU FEEL STRONGER.' : 'SWEET AND JUICY. YOU FEEL STRONGER.');
+            }
+            this.save();
           } });
           break;
         case 'L': {
@@ -739,7 +754,7 @@ export class Game {
 
   hint2() {
     const f = this.flags, n = (i) => this.count(i);
-    if (this.energy < 30) return 'YOUR HEALTH IS LOW. COOK SHELLFISH OR FISH, OR EAT BERRIES. THE SPRING IN THE CLIFF HAS FRESH WATER.';
+    if (this.energy < 30) return 'YOUR HEALTH IS LOW. COOK SHELLFISH OR FISH - THE BERRIES HERE ARE RISKY. THE SPRING IN THE CLIFF HAS FRESH WATER.';
     if (this.stamina < TIRED_WARN) return 'YOUR ENERGY IS LOW. SLEEP BY A LIT CAMP FIRE.';
     if (!f.fire) return 'GATHER DRIFTWOOD FROM THE BEACH AND LIGHT A FIRE AT THE CAMP ON THE HILL.';
     if (f.stairs < L2.STAIRS && n('PLANK') === 0) return 'THE LIGHTHOUSE STAIRS NEED PLANKS. AT LOW TIDE, WADE OUT TO THE WRECK ON THE REEF AND PRY SOME OFF.';
@@ -767,7 +782,7 @@ export class Game {
     this.inv = inv;
     this.flags = { fire: false, everLit: false, stairs: 0, wreckPlanks: L2.WRECK_PLANKS, hold: false, lensFound: false, lensFitted: false, oil: false, lamp: false, patched: false };
     this.emptyBushes = {}; this.snapped = []; this.fireFuel = 0; this.fireWarned = false;
-    this.tideT = 0; this.day++;
+    this.tideT = 0; this.day++; this.poison = 0;
     this.energy = Math.max(this.energy, 70); this.stamina = Math.max(this.stamina, 60);
     this.player = this.makePlayer('world', L2.START.x, L2.START.y);
     this.focus = null;
@@ -1002,6 +1017,17 @@ export class Game {
     if (this.mode === 'play') {
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
       if (this.level === 2) this.updateTide(dt);
+      if (this.poison > 0) {
+        this.poisonT -= dt;
+        if (this.poisonT <= 0) {
+          this.poison--; this.poisonT = POISON_EVERY;
+          this.energy = clamp(this.energy - POISON_DMG, 0, 100);
+          this.flash = 0.12; sfx.collapse();
+          if (this.energy <= 0) { this.poison = 0; this.collapse(); }
+          else if (this.poison === 0) this.say('THE CRAMPS FADE. THE POISON HAS PASSED.');
+          else if (this.poison === POISON_TICKS - 1) this.say('YOU FEEL SICK AND SHAKY. THE POISON IS SAPPING YOUR HEALTH.');
+        }
+      }
       if (this.flags.fire) {
         this.fireFuel -= dt;
         if (!this.fireWarned && this.fireFuel < FIRE_LOW) {
@@ -1315,9 +1341,10 @@ export class Game {
       b.globalAlpha = 1;
     }
     // location caption
-    const where = this.placeName();
+    const poisoned = this.poison > 0;
+    const where = poisoned ? 'POISONED!' : this.placeName();
     b.fillStyle = PAL[C.black]; b.fillRect(0, VIEW_Y + VIEW_H - 9, where.length * CHAR_W + 6, 9);
-    drawText(b, where, 3, VIEW_Y + VIEW_H - 8, PAL[C.yellow], 1);
+    drawText(b, where, 3, VIEW_Y + VIEW_H - 8, PAL[poisoned ? (Math.floor(this.time * 4) % 2 ? C.lred : C.purple) : C.yellow], 1);
 
     this.messagePanel();
     this.inventoryPanel();
