@@ -43,7 +43,7 @@ const FIRE_MAX = 300;
 const FIRE_NIGHT = 70;        // fuel a night's sleep uses up
 const FIRE_LOW = 25;          // warn when fuel drops below this
 // how heavy each item is to carry (logs dominate)
-const WEIGHT = { SPAR: 1, LANTERN: 0.3, 'LIT LANTERN': 0.3, JAR: 0.1, 'GLOW JAR': 0.2, PEPPER: 0.05, 'FRAYED ROPE': 0.2, CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const WEIGHT = { FEATHER: 0, SPAR: 1, LANTERN: 0.3, 'LIT LANTERN': 0.3, JAR: 0.1, 'GLOW JAR': 0.2, PEPPER: 0.05, 'FRAYED ROPE': 0.2, CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -675,8 +675,8 @@ export class Game {
           break;
         case '-':
           if (!this.flags.sack) push({ label: 'SEARCH THE GALLEY SACK', fn: work(1, () => {
-            this.flags.sack = true; this.give('JAR'); this.give('PEPPER', 3); this.give("SHIP'S BISCUITS", 2); sfx.pickup();
-            this.say("AN EMPTY JAR, THREE TWISTS OF PEPPER AND TWO TINS OF SHIP'S BISCUITS.");
+            this.flags.sack = true; this.give('JAR'); this.give("SHIP'S BISCUITS", 2); sfx.pickup();
+            this.say("AN EMPTY JAR AND TWO TINS OF SHIP'S BISCUITS.");
           }) });
           break;
         case '0':
@@ -694,7 +694,7 @@ export class Game {
           if (!this.flags.canvas) push({ label: 'PULL OUT THE CANVAS', fn: work(3, () => { this.flags.canvas = true; this.world[y][x] = 'n'; this.give('CANVAS', 2); sfx.pickup(); this.say('TWO GOOD SHEETS OF SAILCLOTH. WINGS, PERHAPS?'); }) });
           break;
         case '<':
-          if (!this.flags.rope) push({ label: 'UNTANGLE THE ROPE', fn: work(3, () => { this.flags.rope = true; this.world[y][x] = 'n'; this.give('ROPE COIL'); this.give('FRAYED ROPE'); sfx.pickup(); this.say('A GOOD COIL OF ROPE, AND A FRAYED, FEATHERY END.'); }) });
+          if (!this.flags.rope) push({ label: 'UNTANGLE THE ROPE', fn: work(3, () => { this.flags.rope = true; this.world[y][x] = 'n'; this.give('ROPE COIL'); sfx.pickup(); this.say('A GOOD COIL OF ROPE.'); }) });
           break;
         case ':':
           if (!this.flags.crate2) push({ label: 'PRY A PLANK FROM THE CRATE', enabled: this.count('HATCHET') > 0, why: 'YOU NEED A TOOL TO PRY IT LOOSE.',
@@ -730,7 +730,7 @@ export class Game {
             else push(this.gate(3, { label: 'CARVE AND FIT THE RUDDER', enabled: !!(this.count('PLANK') && this.count('HATCHET')), why: 'YOU NEED A PLANK AND A HATCHET.',
               fn: work(6, () => {
                 this.give('PLANK', -1); f.rudder = true; f.glider = true; f.stage = 4; sfx.fanfare(); this.shake = 0.3;
-                this.say('THE GLIDER IS FINISHED! NOW... HOW TO GET OUT? THE BLOWHOLE IS RIGHT ABOVE YOU.');
+                this.say('THE GLIDER IS FINISHED! THE BLOWHOLE IS RIGHT ABOVE YOU... IF ONLY YOU COULD MAKE THE WHALE SNEEZE.');
               }) }));
           } else if (f.damaged) push({ label: 'REPAIR THE GLIDER', enabled: this.count('SPAR') > 0, why: 'A STRUT SNAPPED. YOU NEED A SPAR TO REPLACE IT.',
             fn: work(6, () => { this.give('SPAR', -1); f.damaged = false; sfx.build(); this.say('YOU SPLINT THE BROKEN STRUT. THE GLIDER IS READY AGAIN.'); }) });
@@ -738,17 +738,14 @@ export class Game {
         }
         case '@': {
           const ready = this.flags.glider && !this.flags.damaged;
-          push(this.gate(4, { label: 'BURN PEPPER UNDER THE BLOWHOLE', enabled: !!(ready && this.count('PEPPER') && this.count('FLINT')),
-            why: !ready ? 'THE GLIDER NEEDS REPAIRING FIRST.' : 'YOU NEED PEPPER AND A SPARK.',
-            fn: work(3, () => { this.give('PEPPER', -1); this.sneeze('YOU SPARK THE PEPPER. A CHOKING CLOUD DRIFTS UP THE BLOWHOLE...'); }) }));
-          push(this.gate(4, { label: 'TICKLE THE ROOF WITH ROPE', enabled: !!(ready && this.count('FRAYED ROPE')),
-            why: !ready ? 'THE GLIDER NEEDS REPAIRING FIRST.' : 'YOU NEED SOMETHING FEATHERY.',
-            fn: work(4, () => {
-              if (Math.random() < 0.4) this.sneeze('YOU TICKLE THE ROOF OF ITS MOUTH WITH THE FRAYED ROPE...');
-              else { this.shake = 0.3; this.say('THE WHALE SHUDDERS... BUT HOLDS IT IN. KEEP TRYING!'); }
-            }) }));
+          push(this.gate(4, { label: 'TICKLE THE BLOWHOLE', enabled: !!(ready && this.count('FEATHER')),
+            why: !ready ? 'THE GLIDER NEEDS REPAIRING FIRST.' : 'YOU NEED SOMETHING SOFT AND TICKLY. KEEP AN EYE ON WHAT THE GULPS WASH IN...',
+            fn: work(3, () => this.sneeze('YOU REACH UP AND TICKLE THE INSIDE OF THE BLOWHOLE WITH THE SEAGULL FEATHER...')) }));
           break;
         }
+        case '*':
+          push({ label: 'PICK UP THE FEATHER', fn: () => { this.actions++; this.world[y][x] = 'n'; this.give('FEATHER'); sfx.pickup(); this.say('A LONG, SOFT SEAGULL FEATHER. PERFECT FOR TICKLING...'); this.save(); } });
+          break;
         // ---------------- level 3: the ship
         case 'N':
           if (!this.flags.canvas) push({ label: 'CUT CANVAS FROM THE SAIL', enabled: !!(this.count('HATCHET') || this.count('KNIFE')), why: 'YOU NEED A BLADE TO CUT THE CANVAS.',
@@ -982,7 +979,8 @@ export class Game {
       return 'CARVE A RUDDER FROM A PLANK - TRY THE BROKEN CRATE.';
     }
     if (f.damaged) return 'THE GLIDER IS DAMAGED. FIX IT WITH A SPAR - WAIT FOR ONE TO WASH IN, OR PULL THE WEDGED ONE OUT.';
-    return 'STAND UNDER THE BLOWHOLE AND MAKE THE WHALE SNEEZE - PEPPER SMOKE, OR A GOOD TICKLE.';
+    if (!n('FEATHER')) return f.featherDropped ? 'A SEAGULL FEATHER WASHED IN WITH THE LAST GULP. FIND IT ON THE TONGUE.' : 'YOU NEED SOMETHING TO TICKLE THE BLOWHOLE. WAIT FOR THE NEXT GULP - THE SEA WASHES IN ALL SORTS.';
+    return 'STAND UNDER THE BLOWHOLE AND TICKLE IT WITH THE FEATHER!';
   }
 
   hint3() {
@@ -1414,6 +1412,10 @@ export class Game {
     const spots = [];
     for (let y = 2; y < SH - 2; y++) for (let x = 2; x < 15; x++) if (this.world[y][x] === 'n' && Math.abs(x - this.player.x) + Math.abs(y - this.player.y) > 2) spots.push([x, y]);
     const drop = (ch) => { if (!spots.length) return; const [x, y] = spots.splice(Math.floor(Math.random() * spots.length), 1)[0]; this.world[y][x] = ch; };
+    if (this.flags.glider && !this.flags.featherDropped && !this.count('FEATHER')) {
+      this.flags.featherDropped = true; drop('*');
+      this.say('SOMETHING WHITE FLUTTERS DOWN WITH THE WATER... A SEAGULL FEATHER LANDS ON THE TONGUE!');
+    }
     if (Math.random() < 0.6) { drop(';'); this.say('A FISH WASHES IN AND FLOPS ON THE TONGUE.'); }
     if (Math.random() < 0.4) { drop('a'); this.say('MORE WRECKAGE WASHES IN - A BROKEN SPAR.'); }
     this.save();
@@ -2014,6 +2016,7 @@ export class Game {
         break;
       }
       case ';': G('tongue'); S('fish'); break;
+      case '*': G('tongue'); S('feather'); break;
       case '9': G('tongue'); S('bench'); break;
       case '7': {
         G('tongue');

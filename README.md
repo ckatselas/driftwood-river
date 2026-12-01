@@ -47,7 +47,7 @@ Just as you reach the harbour, a giant whale rises and swallows the ship whole. 
 1. **Light:** fill the lantern from the leaking oil barrel and light it with your flint, or scoop glowing plankton into a jar. The jar is dimmer but never runs out.
 2. **Stop the gulps:** every 40 seconds the whale gulps, and the tongue drags you towards the throat. Get swallowed and you lose Health. Wedge a spar where the jaws hinge to stop it.
 3. **Build a glider** on the dry flat spot: lay 3 spars, lash the frame with rope, stretch 2 canvas wings, then carve a rudder from a plank.
-4. **Make it sneeze:** stand under the blowhole and burn pepper (with your flint), or tickle the roof with frayed rope.
+4. **Make it sneeze:** once the glider is built, the next gulp washes in a seagull feather. Pick it up and tickle the blowhole with it.
 - **Finale:** the spout blasts you out of the blowhole. Glide down to the beach, dodging gulls and gusts. If you crash, the whale scoops you up again and the glider needs a spar to repair.
 - Each gulp washes in fish and spars. You can cook fish over the lantern, drink from the water barrel and sleep in the dry fold of the cheek.
 
