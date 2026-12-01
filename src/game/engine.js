@@ -30,6 +30,7 @@ const SEA_LEN = 3400;
 const STORM_LEN = 3800;
 const SKY_LEN = 3200;         // gliding down to the shore
 const GULP_EVERY = 40;        // seconds between the whale's gulps
+const GULP_FAST = 20;         // ...once the glider is built, the whale gets restless
 const GULP_WARN = 8;       // steering the ship home
 const FLOOD_RATE = 0.9;       // % per second while the leak is open
 const PUMP_AMOUNT = 18;       // % removed per pump         // rowing out to the ship
@@ -731,6 +732,7 @@ export class Game {
               fn: work(6, () => {
                 this.give('PLANK', -1); f.rudder = true; f.glider = true; f.stage = 4; sfx.fanfare(); this.shake = 0.3;
                 this.say('THE GLIDER IS FINISHED! THE BLOWHOLE IS RIGHT ABOVE YOU... IF ONLY YOU COULD MAKE THE WHALE SNEEZE.');
+                this.gulpT = 1.5; // the whale gulps straight away - and washes something in
               }) }));
           } else if (f.damaged) push({ label: 'REPAIR THE GLIDER', enabled: this.count('SPAR') > 0, why: 'A STRUT SNAPPED. YOU NEED A SPAR TO REPLACE IT.',
             fn: work(6, () => { this.give('SPAR', -1); f.damaged = false; sfx.build(); this.say('YOU SPLINT THE BROKEN STRUT. THE GLIDER IS READY AGAIN.'); }) });
@@ -1091,7 +1093,7 @@ export class Game {
     this.flags.damaged = true;
     this.player = this.makePlayer('world', L4.CHEEK.x, L4.CHEEK.y);
     this.setMode('play');
-    this.gulpT = GULP_EVERY;
+    this.gulpT = GULP_FAST;
     if (Math.random() < DROWN_CHANCE) {
       this.lives--; sfx.collapse(); this.shake = 0.5;
       if (this.lives <= 0) { this.say('YOU SINK BENEATH THE WAVES...'); this.gameOver('LOST AT SEA'); return; }
@@ -1390,7 +1392,7 @@ export class Game {
     this.gulpT -= dt;
     if (before > GULP_WARN && this.gulpT <= GULP_WARN) { sfx.error(); this.say(this.flags.wedged ? 'THE WHALE IS ABOUT TO GULP.' : 'THE TONGUE TENSES... THE WHALE IS ABOUT TO GULP! GET AWAY FROM THE THROAT!'); }
     if (this.gulpT > 0) return;
-    this.gulpT = GULP_EVERY;
+    this.gulpT = this.flags.glider ? GULP_FAST : GULP_EVERY;
     sfx.timber(); this.shake = 0.6;
     const p = this.player;
     if (!this.flags.wedged) {
