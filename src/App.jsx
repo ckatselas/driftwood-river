@@ -11,14 +11,25 @@ export default function App() {
     const onResize = () => game.resize();
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    // pause the game and its sound whenever the app isn't on screen
     const onVis = () => game.setPaused(document.hidden);
+    const onHide = () => game.setPaused(true);
+    const onShow = () => { if (!document.hidden) game.setPaused(false); };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    window.addEventListener('blur', onHide);
+    window.addEventListener('focus', onShow);
     game.start();
     return () => {
       game.stop();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
+      window.removeEventListener('blur', onHide);
+      window.removeEventListener('focus', onShow);
     };
   }, []);
 

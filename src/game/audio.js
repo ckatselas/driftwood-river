@@ -27,7 +27,19 @@ export function unlockAudio() {
     // iOS: play a silent buffer inside the gesture to fully unlock
     const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0);
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running' && !backgrounded) ctx.resume().catch(() => {});
+}
+
+// Silence everything while the app is in the background (switching apps,
+// locking the phone, changing tabs). iOS keeps Web Audio playing otherwise.
+let backgrounded = false;
+export function suspendAudio() {
+  backgrounded = true;
+  if (ctx && ctx.state === 'running') ctx.suspend();
+}
+export function resumeAudio() {
+  backgrounded = false;
+  if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
 }
 
 export function setMuted(m) {

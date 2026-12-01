@@ -5,7 +5,7 @@ import {
   buildWorld, SW, SH, START, CAVE_INSIDE, CAVE_OUTSIDE, DEAD_TREE,
   BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, CROSSING_ROW, CROSSING_X0, CROSSING_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
 } from './map.js';
-import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted } from './audio.js';
+import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
 const W = 320;
 const VIEW_Y = 16, VIEW_H = SH * TILE; // 176
@@ -132,7 +132,11 @@ export class Game {
     window.removeEventListener('pointercancel', this.onUp);
     document.body.style.background = '';
   }
-  setPaused(p) { this.paused = p; if (!p) this.last = performance.now(); }
+  setPaused(p) {
+    this.paused = p;
+    if (p) { suspendAudio(); this.pointers.clear(); this.save && this.player && this.mode === 'play' && this.save(); }
+    else { resumeAudio(); this.last = performance.now(); }
+  }
 
   // ---------------------------------------------------------------- state
   newGame() {
