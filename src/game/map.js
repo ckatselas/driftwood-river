@@ -1,40 +1,48 @@
-// The whole world fits on ONE screen: 20 x 12 tiles of 16px (320 x 192).
+// The whole world fits on ONE square screen: 20 x 20 tiles of 16px (320 x 320).
 // Legend
 //  .  grass        ,  tall grass    f  flowers      b  sand        p  pebbles
 //  w  deep river   g  gorge rapids  s  shallows     C  cliff       c  cave mouth
 //  k  cave tunnel  H  sea chest     T  forest tree  Y  sapling     D  dead tree
 //  B  berry bush   V  vine tree     W  wreck        F  fire pit    L  launch stake
 //  u  stump        =  log bridge    _  loose logs (not yet tied)
-export const SW = 20, SH = 12;
+export const SW = 20, SH = 20;
 
 const MAP = [
   'CCCCCCCCggggCCTT.TT.',
   'CHkkkkCCggggCC.T..T.',
   'CkkkkkCCggggCC..TV.T',
   'CCCcCCCwwwwwwwb...T.',
-  'C.Y.fbwww.Twwwb.T..T',
-  'CY..,pww..B.wwbT..TV',
-  'C...bDww....ww...T..',
-  'C.YF.pw.W.Bwww.T...T',
-  'C...ppww...TwwL..T..',
-  'CY...bwww.bwwwb.T..T',
-  'C.Y.bbwwwwwwwwb..T..',
+  'C.Y.fbwwwwwwwwb.T...',
+  'CY..,bwwwwwwwwbT...T',
+  'C...bbwww..wwwb..T..',
+  'C.Y.,pww.T..ww...T.T',
+  'C...ppww..B.ww.T..V.',
+  'C.Y..pw.....ww..T..T',
+  'C.Y..Dww.W..wwb..T..',
+  'C...bbww..B.wwbT...T',
+  'C.YF.bwwwww.Twb..T..',
+  'C...ppwwwwwwww..T..T',
+  'CY...bwwwwwwwwL..T..',
+  'C..,.bwwwwwwwwb.T..T',
+  'C.Y..bwwwwwwwwb...T.',
+  'C....bwwwwwwwwbT..T.',
+  'C.bbbbwwwwwwwwbbb..T',
   'CCCCCCCCwwwwCCCCCCCC',
 ];
 
 export function buildWorld() { return MAP.map(r => r.split('')); }
 
-export const START = { x: 2, y: 8 };
-export const FIRE = { x: 3, y: 7 };
+export const START = { x: 2, y: 14 };
+export const FIRE = { x: 3, y: 12 };
 export const CAVE_MOUTH = { x: 3, y: 3 };
 export const CAVE_INSIDE = { x: 3, y: 2 };
 export const CAVE_OUTSIDE = { x: 3, y: 4 };
-export const DEAD_TREE = { x: 5, y: 6 };
+export const DEAD_TREE = { x: 5, y: 10 };
 // the felled dead tree spans the west channel onto the island
-export const BRIDGE_ROW = 6, BRIDGE_X0 = 6, BRIDGE_X1 = 7;
+export const BRIDGE_ROW = 10, BRIDGE_X0 = 6, BRIDGE_X1 = 7;
 // the island-to-east-bank crossing you build yourself (logs, then rope)
-export const CROSSING_ROW = 6, CROSSING_X0 = 12, CROSSING_X1 = 13;
-export const LAUNCH_SHORE = { x: 15, y: 8 };
+export const CROSSING_ROW = 9, CROSSING_X0 = 12, CROSSING_X1 = 13;
+export const LAUNCH_SHORE = { x: 15, y: 14 };
 
 const WALK = new Set(['.', ',', 'f', 'b', 'p', 's', '=', 'k', 'u']);
 export function walkable(t) { return WALK.has(t); }

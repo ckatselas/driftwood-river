@@ -19,7 +19,7 @@ A C64-style castaway adventure for iPhone, built with React and Vite. It was ins
 - A failed run usually costs a day, but there's a 30% chance you nearly drown and lose a life instead.
 - Every failed run damages the raft, and repairing it takes 1-2 logs. Trees don't grow back: if there isn't enough timber left for a repair, it's game over.
 - River water helps less each time you drink (+6, +4, +2, +1, then nothing) and recovers after about 40 seconds or a night's rest.
-- Stuck? Tap **HINT**.
+- Stuck? Tap the yellow **?** in the top bar for a hint. If there are more actions than fit, tap **MORE...** to see the rest.
 - In the rapids, hold **LEFT/RIGHT** or drag on the river to steer.
 
 Progress saves automatically in the browser.

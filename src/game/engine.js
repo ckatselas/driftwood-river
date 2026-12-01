@@ -63,7 +63,7 @@ export class Game {
     const cs = getComputedStyle(parent);
     const aw = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ah = parent.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    this.H = clamp(Math.round((W * ah) / aw), 480, 720);
+    this.H = clamp(Math.round((W * ah) / aw), 520, 760);
     this.scale = Math.min(aw / W, ah / this.H);
     const dpr = window.devicePixelRatio || 1;
     this.buf.width = W; this.buf.height = this.H;
@@ -75,10 +75,11 @@ export class Game {
   }
 
   layout() {
-    this.msgLines = this.H >= 560 ? 4 : 3;
+    // square map on top, then 3 message lines, a one-line bag and the action buttons
+    this.msgLines = this.H >= 600 ? 4 : 3;
     this.MSG_Y = VIEW_Y + VIEW_H + 4;
     this.INV_Y = this.MSG_Y + this.msgLines * 16 + 4;
-    this.BTN_Y = this.INV_Y + 2 * 16 + 6;
+    this.BTN_Y = this.INV_Y + 16 + 4;
     const room = this.H - this.BTN_Y - 4;
     this.BTN_H = clamp(Math.floor(room / 5) - 4, 26, 40);
     this.maxButtons = Math.max(3, Math.floor(room / (this.BTN_H + 4)));
@@ -261,7 +262,8 @@ export class Game {
   // ---------------------------------------------------------------- input
   handleTap(x, y) {
     // status bar sound toggle (top-right corner)
-    if (y < VIEW_Y && x > W - 40) { setMuted(!isMuted()); sfx.blip(); return; }
+    if (y < VIEW_Y && x >= 290) { setMuted(!isMuted()); sfx.blip(); return; }
+    if (y < VIEW_Y && x >= 262 && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
 
     for (const b of this.buttons) {
       if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
@@ -535,7 +537,6 @@ export class Game {
     if (this.count('RAW FISH') && !labels.has('COOK FISH')) push({ label: 'EAT RAW FISH', fn: () => { this.actions++; this.give('RAW FISH', -1); this.feed(8); sfx.eat(); this.say('CHEWY AND COLD. BETTER COOKED.'); this.save(); } });
     // only on the east bank: carving one of the island's two logs would strand you
     if (hatchet && this.count('LOG') && !this.count('PADDLE') && this.player.x >= 14) push({ label: 'CARVE A PADDLE', fn: work(5, () => { this.give('LOG', -1); this.give('PADDLE'); sfx.chop(); this.say('YOU SHAPE A LOG INTO A ROUGH PADDLE.'); }) });
-    push({ label: 'HINT', fn: () => this.say(this.hint()) });
     if (this.tooTired()) for (const a of acts) {
       if (HEAVY.some(h => a.label.startsWith(h))) { a.enabled = false; a.why = 'TOO TIRED FOR HEAVY WORK. SLEEP AT THE FIRE FIRST.'; }
     }
@@ -678,7 +679,7 @@ export class Game {
     r.tilt = steer;
     if (r.inv > 0) r.inv -= dt;
 
-    const RY = 140; // raft screen y
+    const RY = VIEW_H - 64; // raft screen y
     const here = this.river(r.dist);
     if (Math.abs(r.x - here.cx) > here.half - 10) {
       r.x = here.cx + Math.sign(r.x - here.cx) * (here.half - 10);
@@ -902,10 +903,11 @@ export class Game {
           b.fillStyle = PAL[C.dgrey]; b.fillRect(158, y, 104, 7);
           b.fillStyle = PAL[v > 60 ? cols[0] : v > low ? cols[1] : C.lred];
           if (v >= low || blink) b.fillRect(160, y + 1, Math.round(v), 5);
-          drawText(b, String(Math.round(v)).padStart(3, ' '), 266, y, PAL[C.lgrey], 1);
         };
         bar('HEALTH', this.energy, 0, 25, [C.lgreen, C.yellow]);
         bar('ENERGY', this.stamina, 8, TIRED_WARN, [C.cyan, C.yellow]);
+        const hp = this.pressedT > 0 && this.pressed === '?';
+        drawText(b, '?', 272, 1, PAL[hp ? C.white : C.yellow], 2);
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
@@ -938,17 +940,28 @@ export class Game {
     const load = this.load();
     const label = load >= 6 ? 'VERY HEAVY: ' : load >= 3 ? 'HEAVY: ' : 'BAG: ';
     const col = load >= 6 ? C.lred : load >= 3 ? C.yellow : C.lgrey;
-    const lines = wrap(label + text, COLS2).slice(0, 2);
-    lines.forEach((l, i) => drawText(b, l, 4, this.INV_Y + i * 16, PAL[col], 2));
+    let line = label + text;
+    if (line.length > COLS2) {
+      // squeeze onto one line: drop items from the end and show how many are hidden
+      let shownItems = items.slice();
+      while (shownItems.length > 1 && (label + shownItems.join(', ') + ' +' + (items.length - shownItems.length)).length > COLS2) shownItems.pop();
+      line = label + shownItems.join(', ') + ' +' + (items.length - shownItems.length);
+      if (line.length > COLS2) line = line.slice(0, COLS2);
+    }
+    drawText(b, line, 4, this.INV_Y, PAL[col], 2);
   }
 
   drawButtons(list) {
     const b = this.b;
-    const shown = list.slice(0, this.maxButtons);
+    let shown = list;
     if (list.length > this.maxButtons) {
-      // keep HINT reachable on short screens
-      const hint = list.find(a => a.label === 'HINT');
-      if (hint && !shown.includes(hint)) shown[shown.length - 1] = hint;
+      // more actions than rows: page through them with a MORE button
+      const key = list.map(a => a.label).join('|');
+      if (key !== this.btnKey) { this.btnKey = key; this.btnPage = 0; }
+      const per = this.maxButtons - 1, pages = Math.ceil(list.length / per);
+      this.btnPage %= pages;
+      shown = list.slice(this.btnPage * per, this.btnPage * per + per);
+      shown.push({ label: 'MORE... (' + (this.btnPage + 1) + '/' + pages + ')', more: true, fn: () => { this.btnPage++; } });
     }
     shown.forEach((a, i) => {
       const x = 4, y = this.BTN_Y + i * (this.BTN_H + 4), w = W - 8, h = this.BTN_H;
@@ -957,7 +970,7 @@ export class Game {
       b.fillStyle = PAL[pressed ? C.lblue : C.blue]; b.fillRect(x, y, w, h);
       b.fillStyle = PAL[enabled ? C.lblue : C.dgrey];
       b.fillRect(x, y, w, 2); b.fillRect(x, y + h - 2, w, 2); b.fillRect(x, y, 2, h); b.fillRect(x + w - 2, y, 2, h);
-      const col = pressed ? C.blue : enabled ? (a.label === 'HINT' ? C.yellow : C.white) : C.grey;
+      const col = pressed ? C.blue : enabled ? (a.more ? C.yellow : C.white) : C.grey;
       drawText(b, a.label, x + Math.floor((w - a.label.length * CHAR_W * 2) / 2), y + Math.floor((h - 14) / 2), PAL[col], 2);
       this.buttons.push({ ...a, x, y, w, h });
     });
@@ -1167,7 +1180,7 @@ export class Game {
   // ---------- rapids
   drawRiverScene(r, withRaft) {
     const b = this.b;
-    const RY = 140;
+    const RY = VIEW_H - 64;
     // draw in 2px rows (fat pixels)
     for (let sy = 0; sy < VIEW_H; sy += 2) {
       const wy = r.dist + (RY - sy);
