@@ -2403,17 +2403,9 @@ export class Game {
         // running for your life - the boulder right behind
         const run = Math.floor(this.time * 10) % 2;
         b.drawImage(sprite(run ? 'heroUp1' : 'heroUp2'), Math.round(r.x - 8), VIEW_Y + RY - 10);
-        const gap = 40 + r.hp * 14 - (r.done && r.hp <= 0 ? 40 : 0);
-        const bx = this.river(r.dist - gap / 2, r.sea).cx, by = VIEW_Y + RY + gap - 10;
-        const rot = Math.floor(r.dist / 6) % 4;
-        for (let yy = -26; yy <= 26; yy += 2) {
-          const half = Math.round(Math.sqrt(Math.max(0, 26 * 26 - yy * yy)));
-          b.fillStyle = PAL[yy < -14 ? C.grey : yy < 10 ? C.dgrey : C.black];
-          b.fillRect(Math.round(bx - half), Math.round(by + yy), half * 2, 2);
-        }
-        b.fillStyle = PAL[C.black];
-        for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + rot * 0.4; b.fillRect(Math.round(bx + Math.cos(a) * 14), Math.round(by + Math.sin(a) * 14), 4, 3); }
-        b.fillStyle = PAL[C.lgrey]; b.fillRect(Math.round(bx - 10), Math.round(by - 20), 8, 2);
+        const gap = 14 + Math.max(0, r.hp) * 8 + 26 - (r.done && r.hp <= 0 ? 22 : 0);
+        const bx = this.river(r.dist - gap / 2, r.sea).cx, by = VIEW_Y + RY + gap;
+        this.drawBoulder(Math.round(bx), Math.round(by), 26, r.dist / 26);
       } else if (r.sky) {
         // castaway hanging under a canvas glider
         this.drawGlider(Math.round(r.x), VIEW_Y + RY - 6 + bob, r.tilt);
@@ -2528,7 +2520,7 @@ export class Game {
     const beats = c.kind === 'whale' ? [
       [0.1, () => this.say('HARBOUR LIGHTS! HOME AT LAST...')],
       [1.4, () => { sfx.splash(); this.say('...BUT THE SEA AHEAD BEGINS TO BULGE.'); }],
-      [3.0, () => { sfx.crash(); this.say('A GIANT WHALE RISES AND OPENS ITS JAWS!'); }],
+      [3.0, () => { sfx.crash(); this.say('A GREAT WHITE WHALE RISES AND DROPS ITS JAW!'); }],
       [4.7, () => { sfx.timber(); this.shake = 0.6; this.say('GULP! THE WHOLE SHIP IS SWALLOWED!'); }],
       [6.2, () => { sfx.collapse(); this.say('EVERYTHING GOES BLACK...'); }],
     ] : [
@@ -2565,7 +2557,38 @@ export class Game {
     this.drawButtons([{ label: 'SKIP', more: true, fn: () => this.endCutscene() }]);
   }
 
-  // the harbour, the ship... and the whale
+  // a solid, shaded stone ball; 'roll' turns its surface as it rolls towards the viewer
+  drawBoulder(cx, cy, R, roll) {
+    const b = this.b;
+    // shadow on the floor
+    b.fillStyle = PAL[C.black]; b.globalAlpha = 0.5;
+    b.fillRect(cx - R + 4, cy + R - 4, R * 2 - 8, 6); b.globalAlpha = 1;
+    const bayer = [0, 2, 3, 1];
+    for (let py = -R; py < R; py += 2) for (let px = -R; px < R; px += 2) {
+      const nx = (px + 1) / R, ny = (py + 1) / R, d2 = nx * nx + ny * ny;
+      if (d2 > 1) continue;
+      const nz = Math.sqrt(1 - d2);
+      // light from the top-left, in front
+      let l = -0.45 * nx - 0.6 * ny + 0.66 * nz;
+      // surface texture: pits and cracks fixed to the rolling stone
+      const lat = Math.asin(Math.max(-1, Math.min(1, ny))) * 3 + roll, lon = Math.asin(Math.max(-1, Math.min(1, nx / Math.max(0.2, Math.sqrt(1 - ny * ny))))) * 3;
+      const cu = Math.floor(lon * 1.6), cv = Math.floor(lat * 1.6);
+      const h = hash(cu, ((cv % 997) + 997) % 997, 91);
+      const fu = lon * 1.6 - cu, fv = lat * 1.6 - cv;
+      if (h < 0.35 && Math.abs(fu - 0.5) < 0.22 && Math.abs(fv - 0.5) < 0.22) l -= 0.35;      // pit
+      if (h > 0.8 && Math.abs(fu - fv) < 0.1) l -= 0.3;                                       // crack
+      l += (hash(px, py, 92) - 0.5) * 0.12;                                                   // grain
+      const level = l * 4 + 0.6 + bayer[((py >> 1) & 1) * 2 + ((px >> 1) & 1)] / 4;
+      const col = level > 3.6 ? C.lgrey : level > 2.4 ? C.grey : level > 1.2 ? C.dgrey : C.black;
+      b.fillStyle = PAL[col]; b.fillRect(cx + px, cy + py, 2, 2);
+    }
+    // a glint and a hard dark rim so it reads as one heavy mass
+    b.fillStyle = PAL[C.white]; b.fillRect(cx - Math.round(R * 0.45), cy - Math.round(R * 0.55), 4, 2);
+    b.fillStyle = PAL[C.black];
+    for (let k = 0; k < 48; k++) { const an = (k / 48) * Math.PI * 2; b.fillRect(Math.round(cx + Math.cos(an) * R - 1), Math.round(cy + Math.sin(an) * R - 1), 2, 2); }
+  }
+
+  // the harbour, the ship... and the white whale
   drawWhaleScene(t) {
     const b = this.b, seaY = 150;
     const smooth = (a, z) => { const k = clamp((t - a) / (z - a), 0, 1); return k * k * (3 - 2 * k); };
@@ -2580,42 +2603,101 @@ export class Game {
       const x = Math.floor((hash(y, k, 61) * W + this.time * 20 * (k + 1)) % W);
       b.fillStyle = PAL[k ? C.lblue : C.white]; b.fillRect(x, y, 8, 2);
     }
-    // the whale's head rises, gapes, swallows, and sinks
-    const top = 340 - 220 * smooth(1.3, 2.9) + 240 * smooth(5.4, 7.2);
+    // a great white whale surges up beside the ship, drops its jaw, swallows, and dives
+    const rise = smooth(1.3, 2.9), dive = smooth(5.4, 7.0);
+    const bobY = Math.sin(this.time * 2.2) * 3 * (1 - dive);
+    const ox = Math.round(150 - 20 * dive), oy = Math.round(330 - 160 * rise + 220 * dive + bobY);
     const open = smooth(2.9, 3.4) * (1 - smooth(4.5, 4.9));
-    const cx = 205, hw = 112, upperH = 66, gap = Math.round(open * 86), lowerH = 92;
+    const ang = open * 0.5, pivX = ox + 112, pivY = oy, JL = 112;
+    const jawTop = (x) => pivY + (pivX - x) * Math.tan(ang);
     const shipX = Math.round(30 + 150 * smooth(0, 4.3)), shipY = 176;
     const shipVisible = t < 4.85;
-    const rowFill = (y0, h, col, round) => {
-      for (let y = 0; y < h; y += 2) {
-        const yy = Math.round(top + y0 + y);
-        // 'round' = an oval (upper jaw); otherwise wide at the top, curving in towards the chin
-        const edge = round ? Math.round(Math.sqrt(Math.max(0, 1 - Math.pow((y - h / 2) / (h / 2 + 4), 2))) * hw)
-          : Math.round(Math.sqrt(Math.max(0, 1 - Math.pow(y / (h + 6), 2))) * hw);
-        b.fillStyle = PAL[col(y)]; b.fillRect(cx - edge, yy, edge * 2, 2);
+    const wl = 208;                                    // the waterline at the ship
+    const px = (c, x, y, w, h) => { b.fillStyle = PAL[c]; b.fillRect(Math.round(x), Math.round(y), w, h); };
+    const onScreen = oy - 70 < VIEW_H;
+    // inside the mouth (behind the ship)
+    if (onScreen && open > 0.02) for (let x = ox + 4; x < pivX; x += 2) {
+      const jt = jawTop(x);
+      if (jt > oy + 1) { px(C.black, x, oy, 2, jt - oy); if (jt - oy > 10) px(C.red, x, jt - 6, 2, 4); }
+    }
+    if (shipVisible) {
+      const inMouth = t > 3.2 && shipX + 20 > ox + 8;
+      if (inMouth) {
+        // scooped up: the closing jaw lifts it and the mouth swallows it
+        b.save(); b.beginPath(); b.moveTo(ox + 4, oy); b.lineTo(pivX, oy); b.lineTo(pivX, oy + 1); b.lineTo(ox + 4, jawTop(ox + 4) + 2); b.closePath(); b.clip();
+        this.drawShip(shipX, Math.min(shipY, Math.round(jawTop(shipX + 20)) - 32), true);
+        b.restore();
+      } else this.drawShip(shipX, shipY, true);
+    }
+    if (onScreen) {
+      // head and body, column by column: a huge blunt head, back sloping away
+      for (let x = ox; x < W + 2; x += 2) {
+        const dx = x - ox;
+        let top = oy - 66, bot = oy;
+        if (dx < 20) { const k = (20 - dx) / 20; top += Math.round((1 - Math.sqrt(1 - k * k)) * 20); bot -= Math.round((1 - Math.sqrt(1 - k * k)) * 8); }
+        if (dx > 150) top += Math.round((dx - 150) * 0.28);
+        if (dx >= 112) bot = oy + Math.min(36, Math.round((dx - 112) * 0.7));
+        for (let y = top; y < bot; y += 2) {
+          const fromTop = y - top, fromBot = bot - y;
+          let c = C.white;
+          if (fromTop < 2 || dx < 2) c = C.grey;                       // outline
+          else if (fromBot < 10) c = (x + y) % 4 ? C.lgrey : C.white;  // shaded belly
+          else if (fromBot < 4) c = C.lgrey;
+          // old harpoon scars and wrinkles in the white hide
+          if (c === C.white) {
+            const sx = Math.floor(x / 14), sy = Math.floor(y / 10);
+            const h = hash(sx, sy - Math.floor(oy / 10), 93);
+            if (h < 0.18 && ((x - y) & 6) === 0) c = C.lgrey;
+            if (dx > 120 && (y - top) % 12 === 6 && (x >> 1) % 5 < 3) c = C.lgrey;
+          }
+          px(c, x, y, 2, 2);
+        }
       }
-    };
-    if (top < VIEW_H) {
-      // mouth interior (behind the ship)
-      if (gap > 0) { b.fillStyle = PAL[C.black]; b.fillRect(cx - hw + 6, Math.round(top + upperH), hw * 2 - 12, gap); }
-    }
-    if (shipVisible) this.drawShip(shipX, shipY - (gap > 0 && shipX > 120 ? Math.round(gap / 3) : 0), true);
-    if (top < VIEW_H) {
-      // upper jaw with a fringe of baleen
-      rowFill(0, upperH, (y) => (y < 6 ? C.grey : C.dgrey), true);
-      b.fillStyle = PAL[C.lgrey];
-      for (let x = cx - hw + 10; x < cx + hw - 10; x += 6) b.fillRect(x, Math.round(top + upperH - 2), 2, 8);
-      // eye
-      b.fillStyle = PAL[C.white]; b.fillRect(cx + 62, Math.round(top + 26), 10, 8);
-      b.fillStyle = PAL[C.black]; b.fillRect(cx + 66, Math.round(top + 28), 4, 4);
-      // lower jaw with grooves
-      rowFill(upperH + gap, lowerH, (y) => (y % 8 === 4 ? C.lgrey : C.dgrey), false);
+      // lower jaw: long and narrow, hinged at the back, with a row of teeth
+      for (let s2 = 0; s2 < JL; s2 += 2) {
+        const x = pivX - s2 * Math.cos(ang), y = pivY + s2 * Math.sin(ang);
+        const th = s2 > JL - 14 ? 6 : 10;
+        px(C.lgrey, x, y, 2, th); px(C.white, x, y, 2, 2); px(C.grey, x, y + th - 2, 2, 2);
+        if (open > 0.15 && s2 % 8 === 4 && s2 > 10) px(C.white, x, y - 4, 2, 4);
+      }
+      // blowhole spray
+      const spout = (t > 1.9 && t < 3.1) || (t > 5.0 && t < 5.8);
+      if (spout) for (let k = 0; k < 22; k++) {
+        const age = (this.time * 1.8 + k / 22) % 1;
+        const sx = ox + 10 - age * 26 + Math.sin(k * 2.3) * age * 12, sy = oy - 66 - age * 60;
+        px(age < 0.6 ? C.white : C.lblue, sx, sy, 2 + (k % 2) * 2, 2);
+      }
+      // the eye, near the corner of the mouth - it blinks
+      const blink = (this.time % 2.4) < 0.15;
+      px(C.lgrey, ox + 128, oy - 18, 10, 8);
+      if (blink) px(C.dgrey, ox + 128, oy - 15, 10, 2);
+      else { px(C.black, ox + 130, oy - 16, 6, 4); px(C.white, ox + 130, oy - 16, 2, 2); }
+      // a paddling flipper
+      const fl = Math.round(Math.sin(this.time * 4) * 4);
+      for (let k = 0; k < 10; k++) px(k < 2 ? C.grey : C.lgrey, ox + 150 - k * 2, oy + 20 + k * 2 + Math.round(fl * k / 10), 10, 2);
       // waterline over the submerged part
-      const wl = seaY + 30;
-      b.globalAlpha = 0.55; b.fillStyle = PAL[C.blue]; b.fillRect(cx - hw - 4, wl, hw * 2 + 8, VIEW_H - wl); b.globalAlpha = 1;
+      if (wl < VIEW_H) { b.globalAlpha = 0.6; px(C.blue, ox - 4, wl, W - ox + 8, VIEW_H - wl); b.globalAlpha = 1; }
+      for (let x = ox - 4; x < W; x += 6) if (hash(x, Math.floor(this.time * 6), 94) < 0.5) px(C.white, x, wl - 2, 4, 2);
       // splash where it breaks the surface
-      if (t > 1.3 && t < 3.2) for (let k = 0; k < 14; k++) { b.fillStyle = PAL[C.white]; b.fillRect(cx - hw + hash(k, Math.floor(t * 8), 62) * hw * 2, wl - 6 - hash(k, 1, 63) * 20, 3, 3); }
+      if (t > 1.3 && t < 3.2) for (let k = 0; k < 18; k++) px(C.white, ox - 10 + hash(k, Math.floor(t * 8), 62) * 200, wl - 6 - hash(k, 1, 63) * 26, 3, 3);
     }
+    // the dive: the great tail flukes lift out of the water, then slap down
+    const tail = smooth(5.8, 6.6) * (1 - smooth(7.2, 7.9));
+    if (tail > 0) {
+      const tx = 270, ty = wl - Math.round(tail * 70);
+      for (let y = ty + 4; y < wl; y += 2) { const w2 = 8 + Math.round((y - ty) * 0.12); px(C.white, tx - w2 / 2, y, w2, 2); px(C.lgrey, tx + w2 / 2 - 2, y, 2, 2); }   // tail stock
+      const sway = Math.sin(this.time * 3) * 2;
+      for (let k = -20; k <= 20; k++) {                                              // two crescent flukes with a centre notch
+        const a2 = Math.abs(k) / 20;
+        const top = ty - 2 - Math.round(Math.pow(a2, 1.6) * 18 + sway * a2) + (Math.abs(k) < 2 ? 4 : 0);
+        const h2 = 2 + Math.round(8 * (1 - a2) * (1 - a2 * 0.3));
+        px(C.white, tx + k * 2, top, 2, h2); px(C.lgrey, tx + k * 2, top + h2, 2, 2);
+        if (Math.abs(k) === 20) px(C.grey, tx + k * 2, top, 2, 2);
+      }
+      for (let k = 0; k < 8; k++) { const dr = (this.time * 2 + k / 8) % 1; px(C.lblue, tx - 36 + k * 10, ty - 6 + dr * (wl - ty), 2, 2); }   // dripping water
+      for (let k = 0; k < 10; k++) px(C.white, tx - 24 + hash(k, Math.floor(t * 10), 95) * 48, ty - hash(k, 2, 96) * 8 + 10, 2, 2);
+    }
+    if (t > 7.2 && t < 8.0) for (let k = 0; k < 24; k++) px(C.white, 230 + hash(k, Math.floor(t * 8), 97) * 80, wl - 4 - hash(k, 3, 98) * 34 * (8.0 - t), 3, 3);
     if (this.bolt > 0) this.bolt -= 1 / 60;
     if (Math.random() < 0.01) this.bolt = 0.12;
     if (this.bolt > 0) { b.globalAlpha = 0.5; b.fillStyle = PAL[C.white]; b.fillRect(0, 0, W, VIEW_H); b.globalAlpha = 1; }
