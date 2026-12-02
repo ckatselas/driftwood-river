@@ -1271,7 +1271,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) { if (r.jungle) this.startCutscene('trader'); else if (r.tunnel) this.startCutscene('village'); else if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.jungle) this.lostCanoe(); else if (r.tunnel) this.caughtByBoulder(); else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.jungle) this.startCutscene('trader'); else if (r.tunnel) this.startCutscene('village'); else if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.startCutscene(r.sea ? 'ship' : 'sea'); } else if (r.jungle) this.lostCanoe(); else if (r.tunnel) this.caughtByBoulder(); else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -2599,14 +2599,25 @@ export class Game {
 
   // ---------- cutscenes (tap SKIP to jump to the end)
   startCutscene(kind) {
-    this.cut = { kind, step: 0, len: kind === 'whale' || kind === 'trader' ? 8.5 : 7.5 };
+    this.cut = { kind, step: 0, len: kind === 'whale' || kind === 'trader' || kind === 'ship' ? 8.5 : kind === 'sea' ? 8 : 7.5 };
     this.messages = [];
     this.setMode('cutscene');
   }
 
   updateCutscene() {
     const c = this.cut, t = this.modeT;
-    const beats = c.kind === 'village' ? [
+    const beats = c.kind === 'sea' ? [
+      [0.1, () => this.say('THE RIVER WIDENS... YOU DRIFT PAST AN EMPTY JETTY AND OUT TO THE OPEN SEA.')],
+      [2.6, () => { sfx.splash(); this.say('THE SUN SETS. THE WAVES GROW BIGGER... AND BIGGER.'); }],
+      [4.4, () => { sfx.blip(); this.say('A ROCKY ISLAND WITH A DARK LIGHTHOUSE LOOMS AHEAD!'); }],
+      [5.6, () => { sfx.crash(); this.shake = 0.6; this.say('CRUNCH! THE RAFT SMASHES ON THE ROCKS!'); }],
+      [6.6, () => this.say('YOU CRAWL UP THE BEACH, SOAKED AND SHIVERING.')],
+    ] : c.kind === 'ship' ? [
+      [0.1, () => { sfx.splash(); this.say('THE LIGHTHOUSE BEAM SWEEPS THE SEA. YOU ROW HARD FOR THE ANCHORED SHIP.'); }],
+      [3.4, () => { sfx.pickup(); this.say('SAILORS THROW DOWN A ROPE LADDER AND HAUL YOU ABOARD. SAVED!'); }],
+      [5.2, () => { sfx.select(); this.say('THE SHIP WEIGHS ANCHOR AND SETS SAIL FOR HOME...'); }],
+      [6.6, () => { sfx.crash(); this.bolt = 0.2; this.say('...STRAIGHT INTO A GATHERING STORM!'); }],
+    ] : c.kind === 'village' ? [
       [0.1, () => { sfx.crash(); this.say('THE BOULDER SLAMS INTO THE TUNNEL MOUTH BEHIND YOU AND YOU TUMBLE OUT INTO THE SUNLIGHT...'); }],
       [1.6, () => this.say('...ROLLING HEAD OVER HEELS DOWN A GRASSY HILLSIDE!')],
       [3.4, () => { sfx.blip(); this.say('YOU SIT UP, DIZZY. FACES PEER AT YOU FROM BETWEEN THE MAIZE STALKS...'); }],
@@ -2634,7 +2645,9 @@ export class Game {
   endCutscene() {
     const kind = this.cut.kind;
     this.cut = null;
-    if (kind === 'whale') this.levelComplete(true, 4);
+    if (kind === 'sea') this.levelComplete(true, 2);
+    else if (kind === 'ship') this.levelComplete(true, 3);
+    else if (kind === 'whale') this.levelComplete(true, 4);
     else if (kind === 'village') this.levelComplete(true, 6);
     else if (kind === 'trader') this.win();
     else this.levelComplete(true, 5);
@@ -2646,7 +2659,9 @@ export class Game {
     b.save();
     b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
     b.translate(this.shake > 0 ? Math.round((Math.random() - 0.5) * 6) : 0, VIEW_Y);
-    if (this.cut && this.cut.kind === 'whale') this.drawWhaleScene(t);
+    if (this.cut && this.cut.kind === 'sea') this.drawSeaScene(t);
+    else if (this.cut && this.cut.kind === 'ship') this.drawShipScene(t);
+    else if (this.cut && this.cut.kind === 'whale') this.drawWhaleScene(t);
     else if (this.cut && this.cut.kind === 'village') drawVillageScene(this, t);
     else if (this.cut && this.cut.kind === 'trader') drawTraderScene(this, t, (x, y, fl) => this.drawShip(x, y, fl));
     else this.drawVolcanoScene(t, true);
@@ -2688,6 +2703,92 @@ export class Game {
     b.fillStyle = PAL[C.white]; b.fillRect(cx - Math.round(R * 0.45), cy - Math.round(R * 0.55), 4, 2);
     b.fillStyle = PAL[C.black];
     for (let k = 0; k < 48; k++) { const an = (k / 48) * Math.PI * 2; b.fillRect(Math.round(cx + Math.cos(an) * R - 1), Math.round(cy + Math.sin(an) * R - 1), 2, 2); }
+  }
+
+  // out of the river mouth, across the sea at sunset, wrecked on the lighthouse island
+  drawSeaScene(t) {
+    const b = this.b, seaY = 170;
+    const f = (c, x, y, w, h) => { b.fillStyle = PAL[c]; b.fillRect(Math.round(x), Math.round(y), w, h); };
+    const smooth = (a, z) => { const k = clamp((t - a) / (z - a), 0, 1); return k * k * (3 - 2 * k); };
+    // the sky darkens from day to dusk
+    const dusk = smooth(1.5, 4.5);
+    const bands = dusk < 0.33 ? [C.cyan, C.cyan, C.lblue] : dusk < 0.66 ? [C.lblue, C.lred, C.orange] : [C.blue, C.purple, C.lred];
+    for (let i = 0; i < 3; i++) f(bands[i], 0, i * (seaY / 3), W, seaY / 3 + 1);
+    if (dusk > 0.2) { f(C.yellow, 40, seaY - 14 + dusk * 14, 22, 14 - dusk * 12); }
+    for (let k = 0; k < 3; k++) { const x = (k * 110 + this.time * 6) % (W + 50) - 50; f(dusk > 0.6 ? C.grey : C.white, x, 26 + k * 18, 36, 5); f(dusk > 0.6 ? C.grey : C.white, x + 6, 21 + k * 18, 20, 5); }
+    // the sea, rougher as night comes
+    const rough = 1 + smooth(2.5, 5) * 2;
+    f(C.blue, 0, seaY, W, VIEW_H - seaY);
+    for (let y = seaY + 2; y < VIEW_H; y += 4) for (let k = 0; k < 3; k++) {
+      const x = Math.floor((hash(y, k, 71) * W + this.time * 18 * (k + 1)) % W);
+      f(k ? C.lblue : C.white, x, y + Math.round(Math.sin(this.time * 3 + x / 20) * rough), 6 + rough * 2, 2);
+    }
+    // the river mouth and the empty jetty slide away to the left
+    const away = smooth(0, 3.2) * 180;
+    f(C.green, -away, seaY - 20, 90, 30); f(C.yellow, -away + 60, seaY - 4, 40, 10);
+    for (let i = 0; i < 3; i++) b.drawImage(sprite('dock'), Math.round(-away + 92 + i * 16), seaY - 2);
+    b.drawImage(sprite('tree'), Math.round(-away + 10), seaY - 34); b.drawImage(sprite('tree'), Math.round(-away + 34), seaY - 30);
+    // the island with its dark lighthouse rises over the horizon
+    const isl = smooth(3.4, 5.2);
+    const ix = 330 - isl * 120;
+    f(C.dgrey, ix, seaY - 10, 130, 30); f(C.yellow, ix + 10, seaY + 14, 120, 10); f(C.green, ix + 30, seaY - 22, 90, 14);
+    b.drawImage(sprite('lighthouse'), Math.round(ix + 70), seaY - 62, 32, 48);
+    for (let k = 0; k < 5; k++) b.drawImage(sprite('rock'), Math.round(ix - 14 + k * 9), seaY + 6 + (k % 2) * 6);
+    // your raft rides the waves towards it, then smashes on the rocks
+    const bob = Math.sin(this.time * 4) * rough * 2;
+    const rx = 40 + smooth(0.3, 5.6) * (ix - 40 - 4);
+    if (t < 5.6) b.drawImage(sprite('heroRaft'), Math.round(rx), Math.round(seaY + 30 + bob), 24, 24);
+    else {
+      const k = t - 5.6;
+      for (let i = 0; i < 5; i++) b.drawImage(sprite('floatlog'), Math.round(rx + Math.cos(i * 1.3) * k * 30), Math.round(seaY + 34 + Math.sin(i * 2.1) * k * 12 + bob), 16, 16);
+      const crawl = smooth(6.4, 7.8);
+      b.drawImage(sprite(Math.floor(this.time * 4) % 2 ? 'heroSide1' : 'heroSide2'), Math.round(rx + 10 + crawl * 50), Math.round(seaY + 26 - crawl * 14));
+    }
+  }
+
+  // rowing out to the ship under the lighthouse beam, climbing aboard, sailing into a storm
+  drawShipScene(t) {
+    const b = this.b, seaY = 190;
+    const f = (c, x, y, w, h) => { b.fillStyle = PAL[c]; b.fillRect(Math.round(x), Math.round(y), w, h); };
+    const smooth = (a, z) => { const k = clamp((t - a) / (z - a), 0, 1); return k * k * (3 - 2 * k); };
+    const storm = smooth(6.0, 7.4);
+    f(storm > 0.5 ? C.black : C.blue, 0, 0, W, seaY);
+    for (let i = 0; i < 30; i++) if (storm < 0.5) f(C.white, hash(i, 1, 72) * W, hash(i, 2, 73) * (seaY - 40), 1, 1);
+    // storm clouds roll in
+    if (storm > 0) for (let k = 0; k < 9; k++) { const x = W - storm * (W + 40) + k * 44; f(k % 2 ? C.dgrey : C.grey, x, 10 + (k % 3) * 12, 60, 16); }
+    f(C.blue, 0, seaY, W, VIEW_H - seaY);
+    const rough = 1 + storm * 3;
+    for (let y = seaY + 2; y < VIEW_H; y += 4) { const x = Math.floor((hash(y, 3, 74) * W + this.time * 16) % W); f(C.lblue, x, y + Math.round(Math.sin(this.time * 3 + x / 25) * rough), 10, 2); }
+    // the lighthouse on its rock, lamp lit, beam sweeping
+    f(C.dgrey, 0, seaY - 16, 70, 26); f(C.yellow, 0, seaY + 6, 60, 6);
+    b.drawImage(sprite('lighthouse'), 22, seaY - 72, 32, 64);
+    const ang = this.time * 1.6, lx = 38, ly = seaY - 70;
+    b.fillStyle = PAL[C.yellow]; b.globalAlpha = 0.35;
+    for (let s = 6; s < 220; s += 3) { const w2 = 2 + s * 0.12; b.fillRect(Math.round(lx + Math.cos(ang) * s - w2 / 2), Math.round(ly + Math.sin(ang) * s * 0.25 - w2 / 4), Math.round(w2), Math.max(2, Math.round(w2 / 2))); }
+    b.globalAlpha = 1;
+    f(C.white, lx - 4, ly - 2, 8, 6);
+    // the ship at anchor, then under sail
+    const sail = smooth(5.2, 8.4);
+    const sx = 210 + sail * 140, sy = seaY - 26 + Math.round(Math.sin(this.time * 2) * rough);
+    this.drawShip(Math.round(sx), sy, true);
+    // row out, climb the ladder, and you're aboard
+    const row = smooth(0.2, 3.3);
+    const dx = 70 + row * 124, dy = seaY + 8 + Math.sin(this.time * 4) * 2;
+    if (t < 3.4) {
+      b.drawImage(sprite('heroRaft'), 0, 0, 16, 8, Math.round(dx - 8), Math.round(dy - 10), 16, 8);
+      b.drawImage(sprite('dinghyFixed'), Math.round(dx - 8), Math.round(dy - 14));
+      if (Math.floor(this.time * 4) % 2) f(C.orange, dx - 12, dy - 2, 4, 2); else f(C.orange, dx + 8, dy - 2, 4, 2);
+    } else {
+      b.drawImage(sprite('dinghyFixed'), Math.round(dx - 8 - (t - 3.4) * 6), Math.round(dy - 14));
+      if (t < 5.2) {
+        for (let y = sy + 24; y < seaY + 4; y += 3) { f(C.orange, sx + 2, y, 1, 2); f(C.orange, sx + 8, y, 1, 2); f(C.brown, sx + 2, y, 7, 1); }
+        const climb = smooth(3.4, 4.8);
+        b.drawImage(sprite(Math.floor(this.time * 6) % 2 ? 'heroUp1' : 'heroUp2'), Math.round(sx - 3), Math.round(seaY - 10 - climb * 30));
+      }
+    }
+    // rain and lightning as the storm hits
+    if (storm > 0.3) this.drawRain(0, VIEW_H);
+    if (t > 6.6 && t < 6.8 || t > 7.6 && t < 7.7) { b.globalAlpha = 0.5; f(C.white, 0, 0, W, VIEW_H); b.globalAlpha = 1; }
   }
 
   // the harbour, the ship... and the white whale
