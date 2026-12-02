@@ -6,6 +6,7 @@ import {
   BRIDGE_ROW, BRIDGE_X0, BRIDGE_X1, CROSSING_ROW, CROSSING_X0, CROSSING_X1, LAUNCH_SHORE, walkable, CAVE_TILES, NAMES,
   buildWorld2, L2, L2_NAMES, buildWorld3, L3, L3_NAMES, buildWorld4, L4, L4_NAMES,
 } from './map.js';
+import { MAP6, L6, L6_NAMES, isWalk6, setup6, update6, actions6, hint6, place6, drawTile6, drawExtras6, onRest6, updateBall, renderBall, drawVillageScene, drawTraderScene } from './level6.js';
 import { MAP5, L5, L5_NAMES, isWalk5, setup5, update5, actions5, hint5, place5, drawTile5, drawExtras5, onRest5, onStep5, nearLava } from './level5.js';
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
@@ -38,7 +39,8 @@ const RIVER_LEN = 4200;       // rapids length (shorter than before)
 const SEA_LEN = 3400;
 const STORM_LEN = 3800;
 const SKY_LEN = 3200;
-const TUNNEL_LEN = 3600;      // fleeing the boulder         // gliding down to the shore
+const TUNNEL_LEN = 3600;
+const CANOE_LEN = 3400;      // fleeing the boulder         // gliding down to the shore
 const GULP_EVERY = 40;        // seconds between the whale's gulps
 const GULP_FAST = 20;         // ...once the glider is built, the whale gets restless
 const GULP_WARN = 8;       // steering the ship home
@@ -54,7 +56,7 @@ const FIRE_MAX = 300;
 const FIRE_NIGHT = 70;        // fuel a night's sleep uses up
 const FIRE_LOW = 25;          // warn when fuel drops below this
 // how heavy each item is to carry (logs dominate)
-const WEIGHT = { ROCK: 0.8, 'RED GEM': 0.1, 'MAGNIFYING GLASS': 0.1, 'DRY MOSS': 0.05, 'RAW MUSHROOM': 0.05, 'ROAST MUSHROOM': 0.05, FEATHER: 0, SPAR: 1, LANTERN: 0.3, 'LIT LANTERN': 0.3, JAR: 0.1, 'GLOW JAR': 0.2, PEPPER: 0.05, 'FRAYED ROPE': 0.2, CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
+const WEIGHT = { STONE: 0.8, BRANCH: 0.3, 'DIGGING STICK': 0.3, 'WOODEN PEG': 0.05, 'VILLAGE JAR': 1.6, 'CLAY JAR': 0.2, 'FULL JAR': 0.5, BLANKET: 0.3, HEADDRESS: 0.2, 'OBSIDIAN BLADE': 0.1, TAMALES: 0.1, PAPAYA: 0.1, ROCK: 0.8, 'RED GEM': 0.1, 'MAGNIFYING GLASS': 0.1, 'DRY MOSS': 0.05, 'RAW MUSHROOM': 0.05, 'ROAST MUSHROOM': 0.05, FEATHER: 0, SPAR: 1, LANTERN: 0.3, 'LIT LANTERN': 0.3, JAR: 0.1, 'GLOW JAR': 0.2, PEPPER: 0.05, 'FRAYED ROPE': 0.2, CANVAS: 0.4, HAMMER: 0.3, NAILS: 0.05, 'ROPE COIL': 0.4, 'OIL FLASK': 0.3, KNIFE: 0.1, PLANK: 0.8, DRIFTWOOD: 0.4, 'OIL CAN': 0.5, 'RAW SHELLFISH': 0.1, 'COOKED SHELLFISH': 0.1, LOG: 1, VINES: 0.3, PADDLE: 0.4, 'RAW FISH': 0.1, 'COOKED FISH': 0.1, ROPE: 0.2 };     // chance a failed run costs a life instead of a day       // seconds of play before water satisfies again
 const BORDER = PAL[C.lblue];
 const COLS2 = 25; // characters per line at 2x
 
@@ -249,9 +251,9 @@ export class Game {
   firstOpenLevel() {
     // preview builds can unlock a level straight away
     const preview = typeof __START_LEVEL__ !== 'undefined' ? __START_LEVEL__ : 0;
-    return Math.min(5, Math.max(preview, this.completedLevel() + 1));
+    return Math.min(6, Math.max(preview, this.completedLevel() + 1));
   }
-  startPos() { return this.level === 5 ? L5.START : this.level === 4 ? L4.CHEEK : this.level === 3 ? L3.RESPAWN : this.level === 2 ? L2.START : START; }
+  startPos() { return this.level === 6 ? L6.START : this.level === 5 ? L5.START : this.level === 4 ? L4.CHEEK : this.level === 3 ? L3.RESPAWN : this.level === 2 ? L2.START : START; }
   // start a brand new game at a given level
   startAt(level) {
     this.newGame();
@@ -263,7 +265,7 @@ export class Game {
   }
   hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
   clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
-  load() {
+  loadSave() {
     try {
       const d = JSON.parse(localStorage.getItem(SAVE_KEY));
       this.world = d.world.map(r => r.split(''));
@@ -302,13 +304,14 @@ export class Game {
   get gw() { return this.world[0].length; }
   get gh() { return this.world.length; }
   isWalk(t) {
+    if (this.level === 6) return isWalk6(t);
     if (this.level === 5) return isWalk5(t);
     if (this.level === 4) return t === 'n' || t === 'v';
     if (this.level === 3) return t === '#' || t === '~' || t === 'h';
     if (t === 't') return this.level === 2 && !this.tideFlooded();
     return walkable(t) || (t === 'c' && this.count('TORCH') > 0);
   }
-  nameOf(t) { return (this.level === 5 && L5_NAMES[t]) || (this.level === 4 && L4_NAMES[t]) || (this.level === 3 && L3_NAMES[t]) || (this.level === 2 && L2_NAMES[t]) || NAMES[t]; }
+  nameOf(t) { return (this.level === 6 && L6_NAMES[t]) || (this.level === 5 && L5_NAMES[t]) || (this.level === 4 && L4_NAMES[t]) || (this.level === 3 && L3_NAMES[t]) || (this.level === 2 && L2_NAMES[t]) || NAMES[t]; }
   floodedRows() { return this.level === 3 ? Math.round(clamp(this.flood, 0, 100) / 100 * (L3.HOLD_BOTTOM - L3.HOLD_TOP + 1)) : 0; }
   isFloodedTile(x, y) { return this.level === 3 && this.world[y] && this.world[y][x] === '~' && y > L3.HOLD_BOTTOM - this.floodedRows(); }
   kindling() { return this.level === 2 ? 'DRIFTWOOD' : 'STICK'; }
@@ -498,6 +501,7 @@ export class Game {
     const push = (a) => { if (!labels.has(a.label)) { labels.add(a.label); acts.push(a); } };
     const p = this.player;
     if (p.path.length) return [{ label: 'STOP', fn: () => { p.path = []; } }];
+    if (this.level === 6) return actions6(this);
     if (this.level === 5) return actions5(this);
     const work = (cost, fn) => () => { this.actions++; fn(); this.tire(cost * (1 + this.load() * 0.06)); this.save(); };
     const hatchet = this.count('HATCHET') > 0;
@@ -943,6 +947,7 @@ export class Game {
     this.fireFuel = Math.max(0, this.fireFuel - FIRE_NIGHT);
     if (this.level === 2) { this.tideT = 0; this.respawnDriftwood(); }
     if (this.level === 5) onRest5(this);
+    if (this.level === 6) onRest6(this);
     const nightFlood = this.level === 3 && !this.flags.leakPatched;
     if (nightFlood) this.flood = Math.min(95, this.flood + 35);
     const burntOut = this.fireFuel <= 0;
@@ -951,8 +956,8 @@ export class Game {
     this.fade = 1.6;
     this.say(hungry
       ? 'HUNGER KEEPS YOU TOSSING ALL NIGHT. YOU WAKE ONLY PARTLY RESTED. EAT BEFORE YOU SLEEP! DAY ' + this.day + '.'
-      : 'YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
-    if (burntOut && this.level !== 3) this.say('BY MORNING THE FIRE HAS BURNT DOWN TO COLD ASH.');
+      : this.level === 6 ? 'YOU SLEEP IN THE GUEST HUT. DAY ' + this.day + ' DAWNS OVER THE TERRACES.' : 'YOU SLEEP BY THE FIRE AND WAKE FULL OF ENERGY. DAY ' + this.day + ' DAWNS. BERRIES HAVE RIPENED.');
+    if (burntOut && this.level !== 3 && this.level !== 6) this.say('BY MORNING THE FIRE HAS BURNT DOWN TO COLD ASH.');
     if (nightFlood) this.say('YOU WAKE TO WATER SLOSHING BELOW. THE HOLD FLOODED WHILE YOU SLEPT!');
     this.save();
   }
@@ -979,6 +984,7 @@ export class Game {
   }
 
   hint() {
+    if (this.level === 6) return hint6(this);
     if (this.level === 5) return hint5(this);
     if (this.level === 4) return this.hint4();
     if (this.level === 3) return this.hint3();
@@ -1087,6 +1093,12 @@ export class Game {
       this.player = this.makePlayer('world', L2.START.x, L2.START.y);
       this.say('THE RIVER SWEPT YOU PAST AN EMPTY JETTY AND OUT TO SEA. YOU WASH UP ON A SMALL ROCKY ISLAND WITH A DARK LIGHTHOUSE.');
       this.say('LIGHT THE LIGHTHOUSE TO SIGNAL A SHIP. WATCH THE TIDES!');
+    } else if (to === 6) {
+      this.world = MAP6.map(r => r.split(''));
+      setup6(this);
+      this.player = this.makePlayer('world', L6.START.x, L6.START.y);
+      this.say('YOU WAKE ON A SUNNY HILLSIDE BELOW THE VOLCANO. A VILLAGE OF THATCHED HUTS AND A GREAT PYRAMID LIES BELOW... BUT THE MAIZE TERRACES ARE DRY AND DYING.');
+      this.say('THE VILLAGERS THINK YOU ARE A SPIRIT FROM THE MOUNTAIN. WIN THEIR TRUST - AND A CANOE TO THE COAST.');
     } else if (to === 5) {
       this.world = MAP5.map(r => r.split(''));
       delete this.inv.FLINT; // nothing flame-related down here
@@ -1259,7 +1271,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) { if (r.tunnel) this.win(); else if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.tunnel) this.caughtByBoulder(); else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.jungle) this.startCutscene('trader'); else if (r.tunnel) this.startCutscene('village'); else if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.jungle) this.lostCanoe(); else if (r.tunnel) this.caughtByBoulder(); else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -1268,8 +1280,17 @@ export class Game {
       this.say(this.raft.vines ? 'THE LONE VINE SNAPS! THE LOGS DRIFT APART BENEATH YOU!' : 'THE UNTIED LOGS ROLL APART BENEATH YOU!');
       return;
     }
-    const speed = r.tunnel ? 78 + Math.min(50, r.dist / 90) : 60 + Math.min(45, r.dist / 110);
+    const speed = r.tunnel ? 78 + Math.min(50, r.dist / 90) : r.jungle ? 68 + Math.min(46, r.dist / 95) : 60 + Math.min(45, r.dist / 110);
     r.dist += speed * dt;
+    if (r.jungle) {
+      // the ball team's canoe races you to the sea
+      r.rival += (66 + Math.min(40, r.rival / 100)) * dt;
+      if (r.rival >= r.len) {
+        r.hp = 0; r.lost = true; r.done = 0.001; sfx.error();
+        this.say('THE BALL TEAM SHOOTS OUT INTO THE BAY AHEAD OF YOU - AND CLAIMS THE PLACE ON THE TRADING BOAT!');
+        return;
+      }
+    }
 
     // steering: hold buttons or drag on the view
     let steer = 0;
@@ -1310,14 +1331,14 @@ export class Game {
       const sy = RY - (o.wy - r.dist);
       if (!o.hit && Math.abs(sy - RY) < 11 && Math.abs(o.x - r.x) < (o.kind === 'log' ? 14 : 10) + (r.storm ? 6 : 0)) {
         o.hit = true;
-        this.hit(r.tunnel ? (o.kind === 'rock' ? 'YOU SLAM INTO A STALAGMITE - THE BOULDER GAINS ON YOU!' : 'YOU STUMBLE OVER A GLOWING LAVA CRACK - HOT! IT GAINS ON YOU!') : r.sky ? (o.kind === 'rock' ? 'A GULL CLIPS YOUR WING!' : 'A GUST FLIPS THE GLIDER SIDEWAYS!') : o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
+        this.hit(r.jungle ? (o.kind === 'rock' ? 'CRUNCH! THE CANOE BUMPS A ROCK AND SLEWS SIDEWAYS!' : 'A CROCODILE LUNGES AT THE CANOE!') : r.tunnel ? (o.kind === 'rock' ? 'YOU SLAM INTO A STALAGMITE - THE BOULDER GAINS ON YOU!' : 'YOU STUMBLE OVER A GLOWING LAVA CRACK - HOT! IT GAINS ON YOU!') : r.sky ? (o.kind === 'rock' ? 'A GULL CLIPS YOUR WING!' : 'A GUST FLIPS THE GLIDER SIDEWAYS!') : o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
       }
     }
     r.obs = r.obs.filter(o => o.wy > r.dist - 60);
     if (r.dist >= r.len) {
       r.done = 0.001;
       sfx.fanfare();
-      this.say(r.tunnel ? 'DAYLIGHT! YOU DIVE OUT OF THE TUNNEL AS THE BOULDER SMASHES INTO THE ENTRANCE BEHIND YOU!' : r.sky ? 'YOU SKIM THE WAVES AND BUMP DOWN ONTO A SANDY BEACH. SOLID GROUND - AND NO WHALES!' : r.storm ? 'HARBOUR LIGHTS! ...THEN THE SEA BULGES. A GIANT WHALE RISES AND SWALLOWS THE SHIP WHOLE!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
+      this.say(r.jungle ? 'THE RIVER OPENS INTO A WIDE BAY... AND THERE IS THE TRADING BOAT. YOU WIN THE RACE!' : r.tunnel ? 'DAYLIGHT! YOU DIVE OUT OF THE TUNNEL AS THE BOULDER SMASHES INTO THE ENTRANCE BEHIND YOU!' : r.sky ? 'YOU SKIM THE WAVES AND BUMP DOWN ONTO A SANDY BEACH. SOLID GROUND - AND NO WHALES!' : r.storm ? 'HARBOUR LIGHTS! ...THEN THE SEA BULGES. A GIANT WHALE RISES AND SWALLOWS THE SHIP WHOLE!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
     }
   }
 
@@ -1326,9 +1347,10 @@ export class Game {
     if (r.inv > 0 || r.done) return;
     r.hp--; r.inv = 1.8; this.shake = 0.4; this.flash = 0.25;
     sfx.crash();
-    const boat = r.tunnel ? 'GAP' : r.sky ? 'GLIDER' : r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
+    if (r.jungle) r.dist = Math.max(0, r.dist - 40); // a knock costs you ground in the race
+    const boat = r.jungle ? 'CANOE' : r.tunnel ? 'GAP' : r.sky ? 'GLIDER' : r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
     this.say(msg + (r.hp > 0 ? ' THE ' + boat + ' HOLDS... BARELY.' : ''));
-    if (r.hp <= 0) { r.done = 0.001; this.say(r.tunnel ? 'THE BOULDER CATCHES UP WITH YOU!' : r.sky ? 'THE GLIDER FOLDS UP AND YOU PLUMMET TOWARDS THE SEA!' : r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
+    if (r.hp <= 0) { r.done = 0.001; this.say(r.jungle ? 'THE CANOE ROLLS OVER AND TIPS YOU INTO THE RIVER!' : r.tunnel ? 'THE BOULDER CATCHES UP WITH YOU!' : r.sky ? 'THE GLIDER FOLDS UP AND YOU PLUMMET TOWARDS THE SEA!' : r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
   }
 
   wreckRaft() {
@@ -1403,6 +1425,30 @@ export class Game {
     this.setMode('rapids');
   }
 
+  startCanoe() {
+    this.actions++;
+    this.r = { sea: false, jungle: true, dist: 0, len: CANOE_LEN, x: 150, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 260, tilt: 0, done: 0, rival: 24 };
+    sfx.splash();
+    this.say('YOU PUSH OFF FROM THE LANDING. BESIDE YOU THE BALL TEAM DIGS IN THEIR PADDLES - THE RACE IS ON! DODGE ROCKS AND CROCODILES.');
+    this.setMode('rapids');
+  }
+
+  lostCanoe() {
+    this.player = this.makePlayer('world', L6.LANDING.x, L6.LANDING.y);
+    this.setMode('play');
+    this.day++; this.flags.clock = 0.12;
+    if (!this.r.lost && Math.random() < DROWN_CHANCE) {
+      this.lives--; sfx.collapse(); this.shake = 0.5;
+      if (this.lives <= 0) { this.say('THE CURRENT DRAGS YOU UNDER...'); this.gameOver('DROWNED IN THE JUNGLE RIVER'); return; }
+      this.energy = Math.min(this.energy, 40); this.stamina = Math.min(this.stamina, 30);
+      this.say('VILLAGERS HAUL YOU, HALF-DROWNED, OUT OF THE RIVER. ' + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
+    } else {
+      this.energy = Math.min(this.energy, 60); this.stamina = Math.min(this.stamina, 50);
+      this.say(this.r.lost ? 'THE TRADERS PROMISE TO RETURN TOMORROW. THE VILLAGERS TOW YOUR CANOE BACK UPRIVER. TRY AGAIN!' : 'YOU SWIM YOUR CANOE TO THE BANK AND DRAG IT BACK UPRIVER. THE TRADERS WILL WAIT ONE MORE DAY.');
+    }
+    this.save();
+  }
+
   caughtByBoulder() {
     this.player = this.makePlayer('world', 28, 23);
     this.setMode('play');
@@ -1420,7 +1466,7 @@ export class Game {
   }
 
   win() {
-    this.markCompleted(5);
+    this.markCompleted(this.level);
     this.clearSave();
     this.setMode('win');
   }
@@ -1445,6 +1491,7 @@ export class Game {
     if (this.flash > 0) document.body.style.background = PAL[C.red];
     else if (document.body.style.background !== BORDER) document.body.style.background = BORDER;
 
+    if (this.mode === 'ballgame') { if (this.ball) updateBall(this, dt); return; }
     if (this.mode === 'play') {
       this.updateCamera(dt);
       if (this.drinkGain < DRINK_MAX && this.time - this.lastDrink > DRINK_RESET) this.drinkGain = DRINK_MAX;
@@ -1452,6 +1499,7 @@ export class Game {
       if (this.level === 3) this.updateStorm(dt);
       if (this.level === 4) this.updateWhale(dt);
       if (this.level === 5) update5(this, dt);
+      if (this.level === 6) update6(this, dt);
       if (this.poison > 0) {
         this.poisonT -= dt;
         if (this.poisonT <= 0) {
@@ -1609,7 +1657,7 @@ export class Game {
       p.walkT += dt;
       if (t >= 1) {
         p.stepFrom = null;
-        this.tire(0.2 * this.loadFactor() * (this.level === 3 ? (this.isFloodedTile(p.x, p.y) ? 1.8 : 1.2) : this.level === 4 ? 1.15 : this.level === 5 ? (nearLava(this, p.x, p.y) ? 1.4 : 1.1) : 1));
+        this.tire(0.2 * this.loadFactor() * (this.level === 3 ? (this.isFloodedTile(p.x, p.y) ? 1.8 : 1.2) : this.level === 4 ? 1.15 : this.level === 5 ? (nearLava(this, p.x, p.y) ? 1.4 : 1.1) : this.level === 6 ? 1.05 : 1));
         if (this.mode !== 'play' || p !== this.player) return;
         if (this.level === 5) onStep5(this);
         if (this.mode !== 'play') return;
@@ -1645,6 +1693,7 @@ export class Game {
     else if (this.mode === 'over') this.renderOver();
     else if (this.mode === 'levelup') this.renderLevelUp();
     else if (this.mode === 'cutscene') this.renderCutscene();
+    else if (this.mode === 'ballgame' && this.ball) renderBall(this);
 
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
@@ -1666,9 +1715,9 @@ export class Game {
     b.translate(0, STATUS_Y);
     b.fillStyle = PAL[C.black];
     b.fillRect(0, 0, this.landscape ? W : this.CW, STATUS_H);
-    if (this.mode === 'play' || this.mode === 'rapids') {
+    if (this.mode === 'play' || this.mode === 'rapids' || this.mode === 'ballgame') {
       drawText(b, 'DAY ' + this.day, 4, 1, PAL[C.white], 2);
-      if (this.mode === 'play') {
+      if (this.mode !== 'rapids') {
         for (let i = 0; i < MAX_LIVES; i++) drawText(b, '♥', 80 + i * 12, 1, PAL[i < this.lives ? C.lred : C.dgrey], 2);
         const blink = Math.floor(this.time * 4) % 2;
         const bar = (label, v, y, low, cols) => {
@@ -1684,7 +1733,7 @@ export class Game {
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
-        const lbl = this.r.tunnel ? 'LEAD' : this.r.sky ? 'GLIDER' : this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT';
+        const lbl = this.r.jungle ? 'CANOE' : this.r.tunnel ? 'LEAD' : this.r.sky ? 'GLIDER' : this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT';
         drawText(b, lbl, 100, 1, PAL[C.lgrey], 2);
         drawText(b, s, 100 + lbl.length * 12 + 6, 1, PAL[C.lred], 2);
       }
@@ -1798,7 +1847,7 @@ export class Game {
     const list = [];
     if (this.levelSelect) {
       // every unlocked level: all completed ones plus the next
-      const names = ['', 'THE RIVER', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE', 'THE VOLCANO'];
+      const names = ['', 'THE RIVER', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE', 'THE VOLCANO', 'THE FESTIVAL'];
       for (let lv = 1; lv <= this.firstOpenLevel(); lv++) {
         list.push({ label: 'LEVEL ' + lv + ': ' + names[lv], fn: () => { this.levelSelect = false; this.startAt(lv); } });
       }
@@ -1806,7 +1855,7 @@ export class Game {
     } else if (this.helpPage >= 0) {
       list.push({ label: this.helpPage < 2 ? 'NEXT' : 'GOT IT', fn: () => { this.helpPage = this.helpPage < 2 ? this.helpPage + 1 : -1; } });
     } else {
-      if (this.hasSave()) list.push({ label: 'CONTINUE', fn: () => { if (!this.load()) this.newGame(); } });
+      if (this.hasSave()) list.push({ label: 'CONTINUE', fn: () => { if (!this.loadSave()) this.newGame(); } });
       const open = this.firstOpenLevel();
       const preview = typeof __START_LEVEL__ !== 'undefined' && __START_LEVEL__ > 0;
       // preview builds lead with the unlocked level
@@ -1861,6 +1910,7 @@ export class Game {
     if (this.level === 3) this.drawLevel3Extras();
     if (this.level === 4) this.drawLevel4Extras();
     if (this.level === 5) drawExtras5(this);
+    if (this.level === 6) drawExtras6(this);
     // path target marker
     const p = this.player;
     if (p.path.length) {
@@ -2036,6 +2086,7 @@ export class Game {
 
   placeName() {
     const p = this.player;
+    if (this.level === 6) return place6(this);
     if (this.level === 5) return place5(this);
     if (this.level === 4) {
       if (p.x >= 15 && p.y >= 6 && p.y <= 12) return 'NEAR THE THROAT';
@@ -2065,6 +2116,7 @@ export class Game {
   }
 
   drawTile(t, wx, wy, x, y, wf) {
+    if (this.level === 6) return drawTile6(this, t, wx, wy, x, y, wf);
     if (this.level === 5) return drawTile5(this, t, wx, wy, x, y, wf);
     const b = this.b;
     const G = (type) => b.drawImage(groundTile(type, wx, wy, wf), x, y);
@@ -2350,6 +2402,17 @@ export class Game {
         }
         continue;
       }
+      if (r.jungle && o.kind !== 'rock') {
+        // a crocodile, cruising across the current
+        const dir = o.vx < 0 ? -1 : 1, X = Math.round(o.x), Y = VIEW_Y + Math.round(sy);
+        const sw = Math.round(Math.sin(this.time * 6 + o.wy) * 2);
+        b.fillStyle = PAL[C.green]; b.fillRect(X - 14, Y - 3, 28, 6);
+        b.fillStyle = PAL[C.lgreen]; for (let k = -10; k < 10; k += 4) b.fillRect(X + k, Y - 4, 2, 2);
+        b.fillStyle = PAL[C.green]; b.fillRect(X + dir * 14 - (dir < 0 ? 8 : 0), Y - 2, 8, 4); b.fillRect(X - dir * 14 - (dir > 0 ? 6 : 0), Y - 1 + sw, 6, 2);
+        b.fillStyle = PAL[C.yellow]; b.fillRect(X + dir * 12 - 1, Y - 4, 2, 2);
+        b.fillStyle = PAL[C.lblue]; b.fillRect(X - 16, Y + 3, 4, 1); b.fillRect(X + 12, Y + 3, 4, 1);
+        continue;
+      }
       if (o.kind === 'rock') {
         b.fillStyle = PAL[C.white];
         const foam = Math.floor(this.time * 8) % 2;
@@ -2381,6 +2444,11 @@ export class Game {
       b.fillStyle = PAL[C.yellow]; b.fillRect(0, fy - 20, W, 20);
       b.fillStyle = PAL[C.green]; b.fillRect(0, fy - 60, W, 40);
       b.drawImage(sprite('hut'), 60, fy - 52); b.drawImage(sprite('hut'), 240, fy - 46); b.drawImage(sprite('palm'), 150, fy - 56);
+    } else if (finishSy > -60 && r.jungle) {
+      const fy = Math.round(VIEW_Y + finishSy);
+      b.fillStyle = PAL[C.blue]; b.fillRect(0, fy - 90, W, 90);
+      b.fillStyle = PAL[C.yellow]; b.fillRect(0, fy - 4, 60, 6); b.fillRect(W - 60, fy - 4, 60, 6);
+      this.drawShip(140, fy - 80, true);
     } else if (finishSy > -40 && r.sea && !r.storm) {
       const { cx } = this.river(r.len, r.sea);
       this.drawShip(Math.round(cx - 20), Math.round(VIEW_Y + finishSy - 40), true);
@@ -2391,6 +2459,14 @@ export class Game {
       b.drawImage(sprite('hut'), Math.round(cx + half + 12), Math.round(VIEW_Y + finishSy - 30));
       b.drawImage(sprite('hut'), Math.round(cx + half + 32), Math.round(VIEW_Y + finishSy - 6));
       b.drawImage(sprite('hut'), Math.round(cx - half - 40), Math.round(VIEW_Y + finishSy - 20));
+    }
+    // the rival canoe
+    if (r.jungle && !(r.lost && r.done > 1.2)) {
+      const rsy = RY - (r.rival - r.dist);
+      if (rsy > -30 && rsy < VIEW_H + 20) {
+        const rv = this.river(r.rival, r.sea);
+        this.drawCanoe(Math.round(rv.cx + Math.sin(r.rival / 140) * rv.half * 0.4), Math.round(VIEW_Y + rsy), true);
+      }
     }
     // raft + hero
     const blink = r.inv > 0 && Math.floor(this.time * 12) % 2;
@@ -2412,12 +2488,24 @@ export class Game {
       } else if (r.storm) {
         // you are sailing the ship itself
         this.drawShip(Math.round(r.x - 20), VIEW_Y + RY - 30 + bob, false);
+      } else if (r.jungle) {
+        this.drawCanoe(Math.round(r.x), VIEW_Y + RY + bob, false);
       } else if (r.sea) {
         // castaway (top half of the sprite) sitting in the dinghy
         b.drawImage(sprite(nm), 0, 0, 16, 8, Math.round(r.x - 8), VIEW_Y + RY - 10 + bob, 16, 8);
         b.drawImage(sprite('dinghyFixed'), Math.round(r.x - 8), VIEW_Y + RY - 14 + bob);
       } else b.drawImage(sprite(nm), Math.round(r.x - 8), VIEW_Y + RY - 8 + bob);
     }
+  }
+
+  // a dugout canoe with a paddler (yours, or the ball team's)
+  drawCanoe(x, y, rival) {
+    const b = this.b, f = (c, xx, yy, w, h) => { b.fillStyle = PAL[c]; b.fillRect(x + xx, y + yy, w, h); };
+    f(C.brown, -5, -12, 10, 24); f(C.orange, -4, -11, 8, 22); f(C.black, -3, -8, 6, 16); f(C.brown, -2, -14, 4, 3); f(C.brown, -2, 11, 4, 3);
+    if (rival) { f(C.black, -3, -4, 6, 2); f(C.lred, -3, -2, 6, 4); f(C.red, -4, 2, 8, 5); f(C.lgreen, -1, -8, 2, 4); }
+    else b.drawImage(sprite('heroRaft'), 0, 0, 16, 9, x - 8, y - 6, 16, 9);
+    const p = Math.floor(this.time * 4) % 2;
+    f(C.yellow, p ? -9 : 5, -2, 4, 2); f(C.orange, p ? -10 : 8, 0, 2, 4);
   }
 
   renderRapids() {
@@ -2441,6 +2529,7 @@ export class Game {
     drawText(b, 'DOWNRIVER', this.PX + 4, this.INV_Y, PAL[C.lgrey], 2);
     b.fillStyle = PAL[C.dgrey]; b.fillRect(this.PX + 118, this.INV_Y, 196, 14);
     b.fillStyle = PAL[C.cyan]; b.fillRect(this.PX + 120, this.INV_Y + 2, Math.round(192 * pct), 10);
+    if (r.jungle) { b.fillStyle = PAL[C.lred]; b.fillRect(this.PX + 120 + Math.round(192 * clamp(r.rival / r.len, 0, 1)) - 1, this.INV_Y, 3, 14); }
 
     // two big hold-to-steer buttons
     const y = this.BTN_Y, h = Math.max(60, this.H - this.BTN_Y - 8);
@@ -2472,10 +2561,10 @@ export class Game {
     const ramp = [C.yellow, C.white, C.cyan, C.lgreen];
     const done = this.level - 1;
     drawText(b, 'LEVEL ' + done + ' COMPLETE!', 58, VIEW_Y + 54, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
-    drawText(b, ['', 'YOU ESCAPED THE RIVER', 'THE SHIP PICKED YOU UP', 'A WHALE ATE THE SHIP!', 'YOU FELL INTO A VOLCANO!'][done], 34, VIEW_Y + 84, PAL[C.white], 2);
+    drawText(b, ['', 'YOU ESCAPED THE RIVER', 'THE SHIP PICKED YOU UP', 'A WHALE ATE THE SHIP!', 'YOU FELL INTO A VOLCANO!', 'OUT OF THE VOLCANO!'][done], 34, VIEW_Y + 84, PAL[C.white], 2);
     drawText(b, 'DAY ' + this.day + '.', 34, VIEW_Y + 104, PAL[C.white], 2);
     drawText(b, 'LEVEL ' + this.level + ':', 34, VIEW_Y + 134, PAL[C.yellow], 2);
-    drawText(b, ['', '', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE', 'MYSTERIOUS VOLCANO'][this.level], 34, VIEW_Y + 154, PAL[C.yellow], 2);
+    drawText(b, ['', '', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE', 'MYSTERIOUS VOLCANO', 'FESTIVAL OF THE SUN'][this.level], 34, VIEW_Y + 154, PAL[C.yellow], 2);
     this.messagePanel();
     this.drawButtons([{ label: 'CONTINUE TO LEVEL ' + this.level, fn: () => this.setMode('play') }]);
   }
@@ -2510,14 +2599,23 @@ export class Game {
 
   // ---------- cutscenes (tap SKIP to jump to the end)
   startCutscene(kind) {
-    this.cut = { kind, step: 0, len: kind === 'whale' ? 8.5 : 7.5 };
+    this.cut = { kind, step: 0, len: kind === 'whale' || kind === 'trader' ? 8.5 : 7.5 };
     this.messages = [];
     this.setMode('cutscene');
   }
 
   updateCutscene() {
     const c = this.cut, t = this.modeT;
-    const beats = c.kind === 'whale' ? [
+    const beats = c.kind === 'village' ? [
+      [0.1, () => { sfx.crash(); this.say('THE BOULDER SLAMS INTO THE TUNNEL MOUTH BEHIND YOU AND YOU TUMBLE OUT INTO THE SUNLIGHT...'); }],
+      [1.6, () => this.say('...ROLLING HEAD OVER HEELS DOWN A GRASSY HILLSIDE!')],
+      [3.4, () => { sfx.blip(); this.say('YOU SIT UP, DIZZY. FACES PEER AT YOU FROM BETWEEN THE MAIZE STALKS...'); }],
+      [5.4, () => this.say('"A SPIRIT... FROM THE MOUNTAIN!" THEY WHISPER.')],
+    ] : c.kind === 'trader' ? [
+      [0.1, () => { sfx.fanfare(); this.say('THE TRADERS HAUL YOU ABOARD AS THE SUN SETS.'); }],
+      [2.5, () => this.say('BEHIND YOU, FIREWORKS BURST OVER THE VILLAGE - THE FESTIVAL OF THE SUN IS IN FULL SWING.')],
+      [5.2, () => { sfx.select(); this.say('THE BOAT TURNS FOR THE OPEN SEA... AND HOME?'); }],
+    ] : c.kind === 'whale' ? [
       [0.1, () => this.say('HARBOUR LIGHTS! HOME AT LAST...')],
       [1.4, () => { sfx.splash(); this.say('...BUT THE SEA AHEAD BEGINS TO BULGE.'); }],
       [3.0, () => { sfx.crash(); this.say('A GREAT WHITE WHALE RISES AND DROPS ITS JAW!'); }],
@@ -2537,6 +2635,8 @@ export class Game {
     const kind = this.cut.kind;
     this.cut = null;
     if (kind === 'whale') this.levelComplete(true, 4);
+    else if (kind === 'village') this.levelComplete(true, 6);
+    else if (kind === 'trader') this.win();
     else this.levelComplete(true, 5);
   }
 
@@ -2547,6 +2647,8 @@ export class Game {
     b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
     b.translate(this.shake > 0 ? Math.round((Math.random() - 0.5) * 6) : 0, VIEW_Y);
     if (this.cut && this.cut.kind === 'whale') this.drawWhaleScene(t);
+    else if (this.cut && this.cut.kind === 'village') drawVillageScene(this, t);
+    else if (this.cut && this.cut.kind === 'trader') drawTraderScene(this, t, (x, y, fl) => this.drawShip(x, y, fl));
     else this.drawVolcanoScene(t, true);
     // fade to black at the end
     const len = this.cut ? this.cut.len : 1;
@@ -2760,19 +2862,20 @@ export class Game {
     b.save();
     b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
     b.translate(0, VIEW_Y);
-    this.drawVolcanoScene(99, false);
+    if (this.level === 6) drawTraderScene(this, 6, (x, y, fl) => this.drawShip(x, y, fl)); else this.drawVolcanoScene(99, false);
     b.restore();
     b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 140, 280, 150);
     b.fillStyle = PAL[C.orange]; b.fillRect(20, VIEW_Y + 140, 280, 2); b.fillRect(20, VIEW_Y + 288, 280, 2);
     const ramp = [C.yellow, C.white, C.orange, C.lred];
-    drawText(b, 'LEVEL 5 COMPLETE!', 58, VIEW_Y + 152, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
+    const L = this.level || 5;
+    drawText(b, 'LEVEL ' + L + ' COMPLETE!', 58, VIEW_Y + 152, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
     drawText(b, 'DAYS SURVIVED: ' + this.day, 46, VIEW_Y + 178, PAL[C.white], 2);
     drawText(b, 'ACTIONS TAKEN: ' + this.actions, 46, VIEW_Y + 196, PAL[C.white], 2);
-    drawText(b, 'YOU ESCAPED THE', 46, VIEW_Y + 226, PAL[C.orange], 2);
-    drawText(b, 'MYSTERIOUS VOLCANO!', 46, VIEW_Y + 244, PAL[C.orange], 2);
+    drawText(b, L === 6 ? 'YOU SAILED AWAY' : 'YOU ESCAPED THE', 46, VIEW_Y + 226, PAL[C.orange], 2);
+    drawText(b, L === 6 ? 'WITH THE TRADERS!' : 'MYSTERIOUS VOLCANO!', 46, VIEW_Y + 244, PAL[C.orange], 2);
     if (Math.floor(this.time * 2) % 2) drawText(b, 'MORE COMING SOON...', 46, VIEW_Y + 266, PAL[C.yellow], 2);
     this.messagePanel();
-    this.drawButtons([{ label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }, { label: 'PLAY LEVEL 5 AGAIN', fn: () => this.startAt(5) }]);
+    this.drawButtons([{ label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }, { label: 'PLAY LEVEL ' + L + ' AGAIN', fn: () => this.startAt(L) }]);
   }
 
 }

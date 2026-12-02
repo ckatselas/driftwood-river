@@ -60,7 +60,15 @@ Blown into the crater, you land in a dark cave beneath the hole you fell through
 - **The temple:** whispers in the dark and drifting spirit lights. Shine the light onto the altar to raise a ghostly priest, who shows four glyphs. Turn the statues to match and touch the altar. Get it wrong and an icy wind knocks you back.
 - **The sun chamber:** set the red gem from the altar in its pedestal to turn the light red, then aim it at the carved sun to reveal the way out.
 - The heat near the lava drains Energy faster. Water drips from the ceiling, mushrooms regrow overnight, and you sleep on a dry ledge.
-- **The boulder run:** step into the exit and a huge round boulder breaks loose behind you. Drag left and right to run down the narrow, winding tunnel, dodging stalagmites and glowing lava cracks. You speed up as you go. Each hit lets the boulder gain on you, and three hits means it catches you: you wake back at the tunnel mouth, a day later, or lose a life if you're unlucky. Reach daylight to escape the volcano.
+- **The boulder run:** step into the exit and a huge round boulder breaks loose behind you. Drag left and right to run down the narrow, winding tunnel, dodging stalagmites and glowing lava cracks. You speed up as you go. Each hit lets the boulder gain on you, and three hits means it catches you: you wake back at the tunnel mouth, a day later, or lose a life if you're unlucky. Reach daylight to escape the volcano and tumble down into Level 6.
+
+## Level 6: Festival of the Sun
+You tumble out of the boulder tunnel onto a hillside above a village of thatched huts, maize terraces and a great pyramid. A drought is killing the crops, and the villagers think you're a spirit from the volcano. Win their trust and a canoe to the coast.
+- **Bring back the water:** make a digging stick (branch + stone) and clear the rockfalls from the canals. Each wooden sluice gate sends the water either into its terrace or on down the canal. Soak all four terraces, but turn each gate back in time: overwater a terrace and its wall bursts, and you'll have to rebuild it with stones. One wall starts out broken.
+- **The market:** once the maize is green you can trade. Earn cacao beans by grinding maize at the water-powered mill (carve it a new peg, and send the water all the way down to turn the wheel), picking cacao pods and carrying water to the cistern. Buy tamales, a blanket (cold nights without one), a clay jar, rope and a quetzal-feather headdress. Prices rise each day as the festival approaches.
+- **The ball game:** give the captain the headdress, then beat him on the ball court. Tap HIT as the ball reaches your hip: dead centre sends it through the stone ring. First to 3. The prize is his obsidian blade.
+- **The calendar stone:** haul its three rings round with rope to the sun, moon and jaguar, then watch the pyramid's shadow at noon. The sun crosses the sky through the day, and the midday heat makes you thirsty.
+- **The canoe race:** cut the festival canoe free with the obsidian blade and race the ball team down the jungle river, dodging rocks and crocodiles. Every knock costs you ground. Reach the bay first to board the trading boat.
 
 ## Run locally
 ```

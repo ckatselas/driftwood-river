@@ -8,7 +8,8 @@
     "build:single": "vite build --mode single",
     "build:level3": "vite build --mode level3",
     "build:level4": "vite build --mode level4",
-    "build:level5": "vite build --mode level5"
+    "build:level5": "vite build --mode level5",
+    "build:level6": "vite build --mode level6"
   },
   "dependencies": {
     "react": "^19.3.1",
