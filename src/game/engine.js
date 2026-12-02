@@ -9,7 +9,9 @@ import {
 import { unlockAudio, sfx, playMusic, stopMusic, setMuted, isMuted, suspendAudio, resumeAudio } from './audio.js';
 
 const W = 320;
-const VIEW_Y = 16, VIEW_H = SH * TILE; // 320
+const VIEW_Y = 0, VIEW_H = SH * TILE; // map at the very top (320 tall)
+// the status bar sits UNDER the map, clear of the iPhone's notch and status bar
+const STATUS_Y = VIEW_Y + VIEW_H, STATUS_H = 16;
 // the map view is zoomed: it shows ZOOM_SRC world pixels across, scaled up 1.5x.
 // The internal buffer is drawn at 2x, so 1.5x lands on exact whole pixels (3 per world pixel).
 const ZOOM = 1.5;
@@ -95,7 +97,7 @@ export class Game {
     this.landscape = aw > ah * 1.15;
     if (this.landscape) {
       this.CW = W * 2;                       // map (320) + side panel (320)
-      this.H = VIEW_Y + VIEW_H;              // 336
+      this.H = STATUS_Y + STATUS_H;          // 336
       this.PX = W;                           // panel x
     } else {
       this.CW = W;
@@ -115,7 +117,7 @@ export class Game {
   layout() {
     // square map on top, then 3 message lines, a one-line bag and the action buttons
     this.msgLines = this.landscape ? 5 : this.H >= 600 ? 4 : 3;
-    this.MSG_Y = this.landscape ? VIEW_Y + 4 : VIEW_Y + VIEW_H + 4;
+    this.MSG_Y = this.landscape ? 4 : STATUS_Y + STATUS_H + 4;
     this.INV_Y = this.MSG_Y + this.msgLines * 16 + 4;
     this.BTN_Y = this.INV_Y + 16 + 4;
     const room = this.H - this.BTN_Y - 4;
@@ -363,8 +365,9 @@ export class Game {
   // ---------------------------------------------------------------- input
   handleTap(x, y) {
     // status bar sound toggle (top-right corner)
-    if (y < VIEW_Y && x >= 290 && x < W) { setMuted(!isMuted()); sfx.blip(); return; }
-    if (y < VIEW_Y && x >= 262 && x < W && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
+    const inStatus = y >= STATUS_Y && y < STATUS_Y + STATUS_H;
+    if (inStatus && x >= 290 && x < W) { setMuted(!isMuted()); sfx.blip(); return; }
+    if (inStatus && x >= 262 && x < W && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
 
     for (const b of this.buttons) {
       if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
@@ -1609,8 +1612,10 @@ export class Game {
 
   statusBar() {
     const b = this.b;
+    b.save();
+    b.translate(0, STATUS_Y);
     b.fillStyle = PAL[C.black];
-    b.fillRect(0, 0, this.CW, VIEW_Y);
+    b.fillRect(0, 0, this.landscape ? W : this.CW, STATUS_H);
     if (this.mode === 'play' || this.mode === 'rapids') {
       drawText(b, 'DAY ' + this.day, 4, 1, PAL[C.white], 2);
       if (this.mode === 'play') {
@@ -1637,6 +1642,7 @@ export class Game {
       drawText(b, 'DRIFTWOOD RIVER', 4, 1, PAL[C.lblue], 2);
     }
     drawText(b, isMuted() ? 'x' : '♪', W - 22, 1, PAL[isMuted() ? C.dgrey : C.yellow], 2);
+    b.restore();
   }
 
   messagePanel() {
