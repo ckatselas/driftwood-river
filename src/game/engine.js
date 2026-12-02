@@ -1252,8 +1252,10 @@ export class Game {
 
   river(wy, sea) {
     if (sea === 'tunnel') {
-      const cx = 160 + 58 * Math.sin(wy / 170) + 20 * Math.sin(wy / 61 + 0.7);
-      const half = 46 + 8 * Math.sin(wy / 140);
+      // a straight, wider run-up from the tunnel mouth, then the bends ease in
+      const e = Math.min(1, Math.max(0, (wy - 250) / 650)), k = e * e * (3 - 2 * e);
+      const cx = 160 + k * (58 * Math.sin(wy / 170) + 20 * Math.sin(wy / 61 + 0.7));
+      const half = 46 + 8 * Math.sin(wy / 140) + (1 - k) * 12;
       return { cx, half };
     }
     if (sea) {
@@ -1419,7 +1421,7 @@ export class Game {
   finishLevel5() {
     // stepping into the tunnel shakes loose a giant boulder...
     this.actions++;
-    this.r = { sea: 'tunnel', tunnel: true, dist: 0, len: TUNNEL_LEN, x: 160, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    this.r = { sea: 'tunnel', tunnel: true, dist: 0, len: TUNNEL_LEN, x: 160, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 520, tilt: 0, done: 0 };
     sfx.timber(); this.shake = 0.8;
     this.say('A DEEP RUMBLE... A GIANT ROUND BOULDER BREAKS LOOSE BEHIND YOU! RUN! HOLD LEFT OR RIGHT, OR DRAG, TO DODGE.');
     this.setMode('rapids');
