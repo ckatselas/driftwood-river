@@ -60,6 +60,7 @@ Blown into the crater, you land in a dark cave beneath the hole you fell through
 - **The temple:** whispers in the dark and drifting spirit lights. Shine the light onto the altar to raise a ghostly priest, who shows four glyphs. Turn the statues to match and touch the altar. Get it wrong and an icy wind knocks you back.
 - **The sun chamber:** set the red gem from the altar in its pedestal to turn the light red, then aim it at the carved sun to reveal the way out.
 - The heat near the lava drains Energy faster. Water drips from the ceiling, mushrooms regrow overnight, and you sleep on a dry ledge.
+- **The boulder run:** step into the exit and a huge round boulder breaks loose behind you. Drag left and right to run down the narrow, winding tunnel, dodging stalagmites and glowing lava cracks. You speed up as you go. Each hit lets the boulder gain on you, and three hits means it catches you: you wake back at the tunnel mouth, a day later, or lose a life if you're unlucky. Reach daylight to escape the volcano.
 
 ## Run locally
 ```

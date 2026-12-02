@@ -37,7 +37,8 @@ const POISON_DMG = 4;         // health lost per bite
 const RIVER_LEN = 4200;       // rapids length (shorter than before)
 const SEA_LEN = 3400;
 const STORM_LEN = 3800;
-const SKY_LEN = 3200;         // gliding down to the shore
+const SKY_LEN = 3200;
+const TUNNEL_LEN = 3600;      // fleeing the boulder         // gliding down to the shore
 const GULP_EVERY = 40;        // seconds between the whale's gulps
 const GULP_FAST = 20;         // ...once the glider is built, the whale gets restless
 const GULP_WARN = 8;       // steering the ship home
@@ -1238,6 +1239,11 @@ export class Game {
   }
 
   river(wy, sea) {
+    if (sea === 'tunnel') {
+      const cx = 160 + 58 * Math.sin(wy / 170) + 20 * Math.sin(wy / 61 + 0.7);
+      const half = 46 + 8 * Math.sin(wy / 140);
+      return { cx, half };
+    }
     if (sea) {
       // a channel through the reef that narrows as you near the ship
       const cx = 160 + 40 * Math.sin(wy / 260) + 16 * Math.sin(wy / 83 + 2);
@@ -1253,7 +1259,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) { if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.tunnel) this.win(); else if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.tunnel) this.caughtByBoulder(); else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -1262,7 +1268,7 @@ export class Game {
       this.say(this.raft.vines ? 'THE LONE VINE SNAPS! THE LOGS DRIFT APART BENEATH YOU!' : 'THE UNTIED LOGS ROLL APART BENEATH YOU!');
       return;
     }
-    const speed = 60 + Math.min(45, r.dist / 110);
+    const speed = r.tunnel ? 78 + Math.min(50, r.dist / 90) : 60 + Math.min(45, r.dist / 110);
     r.dist += speed * dt;
 
     // steering: hold buttons or drag on the view
@@ -1304,14 +1310,14 @@ export class Game {
       const sy = RY - (o.wy - r.dist);
       if (!o.hit && Math.abs(sy - RY) < 11 && Math.abs(o.x - r.x) < (o.kind === 'log' ? 14 : 10) + (r.storm ? 6 : 0)) {
         o.hit = true;
-        this.hit(r.sky ? (o.kind === 'rock' ? 'A GULL CLIPS YOUR WING!' : 'A GUST FLIPS THE GLIDER SIDEWAYS!') : o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
+        this.hit(r.tunnel ? (o.kind === 'rock' ? 'YOU SLAM INTO A STALAGMITE - THE BOULDER GAINS ON YOU!' : 'YOU STUMBLE OVER A GLOWING LAVA CRACK - HOT! IT GAINS ON YOU!') : r.sky ? (o.kind === 'rock' ? 'A GULL CLIPS YOUR WING!' : 'A GUST FLIPS THE GLIDER SIDEWAYS!') : o.kind === 'rock' ? (r.storm ? 'THE HULL GRINDS OVER A ROCK!' : 'CRUNCH! YOU HIT A ROCK!') : r.storm ? 'A GIANT WAVE CRASHES OVER THE DECK!' : r.sea ? 'A BREAKING WAVE SWAMPS THE DINGHY!' : 'THUD! A FLOATING LOG SLAMS THE RAFT!');
       }
     }
     r.obs = r.obs.filter(o => o.wy > r.dist - 60);
     if (r.dist >= r.len) {
       r.done = 0.001;
       sfx.fanfare();
-      this.say(r.sky ? 'YOU SKIM THE WAVES AND BUMP DOWN ONTO A SANDY BEACH. SOLID GROUND - AND NO WHALES!' : r.storm ? 'HARBOUR LIGHTS! ...THEN THE SEA BULGES. A GIANT WHALE RISES AND SWALLOWS THE SHIP WHOLE!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
+      this.say(r.tunnel ? 'DAYLIGHT! YOU DIVE OUT OF THE TUNNEL AS THE BOULDER SMASHES INTO THE ENTRANCE BEHIND YOU!' : r.sky ? 'YOU SKIM THE WAVES AND BUMP DOWN ONTO A SANDY BEACH. SOLID GROUND - AND NO WHALES!' : r.storm ? 'HARBOUR LIGHTS! ...THEN THE SEA BULGES. A GIANT WHALE RISES AND SWALLOWS THE SHIP WHOLE!' : r.sea ? 'YOU BUMP AGAINST THE HULL. SAILORS THROW DOWN A ROPE LADDER - YOU ARE SAVED!' : 'THE RIVER WIDENS... PAST AN EMPTY JETTY... AND OUT TO THE OPEN SEA!');
     }
   }
 
@@ -1320,9 +1326,9 @@ export class Game {
     if (r.inv > 0 || r.done) return;
     r.hp--; r.inv = 1.8; this.shake = 0.4; this.flash = 0.25;
     sfx.crash();
-    const boat = r.sky ? 'GLIDER' : r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
+    const boat = r.tunnel ? 'GAP' : r.sky ? 'GLIDER' : r.storm ? 'SHIP' : r.sea ? 'DINGHY' : 'RAFT';
     this.say(msg + (r.hp > 0 ? ' THE ' + boat + ' HOLDS... BARELY.' : ''));
-    if (r.hp <= 0) { r.done = 0.001; this.say(r.sky ? 'THE GLIDER FOLDS UP AND YOU PLUMMET TOWARDS THE SEA!' : r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
+    if (r.hp <= 0) { r.done = 0.001; this.say(r.tunnel ? 'THE BOULDER CATCHES UP WITH YOU!' : r.sky ? 'THE GLIDER FOLDS UP AND YOU PLUMMET TOWARDS THE SEA!' : r.storm ? 'THE SHIP STRIKES THE REEF HARD AND HEELS OVER!' : r.sea ? 'THE DINGHY CAPSIZES! YOU STRUGGLE IN THE SURF...' : 'THE RAFT BREAKS APART! YOU CLING TO A LOG...'); }
   }
 
   wreckRaft() {
@@ -1389,9 +1395,28 @@ export class Game {
 
 
   finishLevel5() {
-    this.say('YOU SQUEEZE THROUGH THE TUNNEL AND CLIMB... AND CLIMB... OUT INTO DAYLIGHT ON THE SIDE OF THE VOLCANO!');
-    sfx.fanfare();
-    this.win();
+    // stepping into the tunnel shakes loose a giant boulder...
+    this.actions++;
+    this.r = { sea: 'tunnel', tunnel: true, dist: 0, len: TUNNEL_LEN, x: 160, vx: 0, hp: 3, maxHp: 3, breakAt: null, noPaddle: false, drift: 0, inv: 0, obs: [], nextSpawn: 220, tilt: 0, done: 0 };
+    sfx.timber(); this.shake = 0.8;
+    this.say('A DEEP RUMBLE... A GIANT ROUND BOULDER BREAKS LOOSE BEHIND YOU! RUN! HOLD LEFT OR RIGHT, OR DRAG, TO DODGE.');
+    this.setMode('rapids');
+  }
+
+  caughtByBoulder() {
+    this.player = this.makePlayer('world', 28, 23);
+    this.setMode('play');
+    if (Math.random() < DROWN_CHANCE) {
+      this.lives--; sfx.collapse(); this.shake = 0.5;
+      if (this.lives <= 0) { this.say('THE BOULDER ROLLS RIGHT OVER YOU...'); this.gameOver('FLATTENED'); return; }
+      this.energy = Math.min(this.energy, 40); this.stamina = Math.min(this.stamina, 30);
+      this.say('THE BOULDER CLIPS YOU AND SENDS YOU FLYING! YOU WAKE, BATTERED, BACK IN THE SUN CHAMBER. ' + (this.lives === 1 ? 'LAST LIFE!' : this.lives + ' LIVES LEFT.'));
+    } else {
+      this.day++;
+      this.energy = Math.min(this.energy, 60); this.stamina = Math.min(this.stamina, 50);
+      this.say('YOU DIVE INTO A SIDE NICHE AS THE BOULDER THUNDERS PAST... THEN IT ROLLS BACK DOWN TO THE START. YOU LIMP BACK TO THE SUN CHAMBER. TRY AGAIN!');
+    }
+    this.save();
   }
 
   win() {
@@ -1659,7 +1684,7 @@ export class Game {
       } else {
         let s = '';
         for (let i = 0; i < this.r.maxHp; i++) s += i < this.r.hp ? '♥' : ' ';
-        const lbl = this.r.sky ? 'GLIDER' : this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT';
+        const lbl = this.r.tunnel ? 'LEAD' : this.r.sky ? 'GLIDER' : this.r.storm ? 'SHIP' : this.r.sea ? 'BOAT' : 'RAFT';
         drawText(b, lbl, 100, 1, PAL[C.lgrey], 2);
         drawText(b, s, 100 + lbl.length * 12 + 6, 1, PAL[C.lred], 2);
       }
@@ -2243,6 +2268,15 @@ export class Game {
       // banks
       const row = Math.floor(wy / 2);
       const sea = r.sea;
+      if (r.tunnel) {
+        b.fillStyle = PAL[C.black]; b.fillRect(0, yy, l, 2); b.fillRect(rr, yy, W - rr, 2);
+        b.fillStyle = PAL[C.dgrey]; b.fillRect(l, yy, rr - l, 2);
+        const seam = (row + Math.floor(this.time * 4)) % 9 === 0;
+        b.fillStyle = PAL[seam ? C.orange : C.brown]; b.fillRect(l - 4, yy, 4, 2); b.fillRect(rr, yy, 4, 2);
+        if (hash(row, 7, 81) < 0.18) { b.fillStyle = PAL[C.grey]; b.fillRect(Math.floor((l + hash(row, 8, 82) * (rr - l)) / 2) * 2, yy, 2, 2); }
+        if (hash(row, 9, 83) < 0.08) { b.fillStyle = PAL[C.red]; b.fillRect(Math.floor(hash(row, 1, 84) * (l - 6) / 2) * 2, yy, 4, 2); }
+        continue;
+      }
       if (r.sky) {
         // clear air between banks of cloud
         b.fillStyle = PAL[C.white]; b.fillRect(0, yy, l, 2); b.fillRect(rr, yy, W - rr, 2);
@@ -2289,7 +2323,7 @@ export class Game {
       for (const side of [-1, 1]) {
         const off = 16 + hash(i, side + 5, 31) * 50;
         const tx = side < 0 ? cx - half - 6 - off : cx + half + 6 + off - 16;
-        if (hash(i, side, 32) < 0.7 && !r.sky) this.b.drawImage(sprite(r.sea ? 'rock' : 'tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
+        if (hash(i, side, 32) < 0.7 && !r.sky && !r.tunnel) this.b.drawImage(sprite(r.sea ? 'rock' : 'tree'), Math.round(tx), Math.round(VIEW_Y + sy - 16));
       }
     }
     if (!withRaft) return;
@@ -2297,6 +2331,16 @@ export class Game {
     for (const o of r.obs) {
       const sy = RY - (o.wy - r.dist);
       if (sy < -20 || sy > VIEW_H + 10) continue;
+      if (r.tunnel) {
+        if (o.kind === 'rock') b.drawImage(sprite('rock'), Math.round(o.x - 8), Math.round(VIEW_Y + sy - 12));
+        else {
+          const gl = Math.floor(this.time * 6) % 2;
+          b.fillStyle = PAL[C.black]; b.fillRect(Math.round(o.x) - 16, VIEW_Y + sy - 3, 32, 6);
+          b.fillStyle = PAL[gl ? C.orange : C.red]; b.fillRect(Math.round(o.x) - 14, VIEW_Y + sy - 1, 28, 2);
+          b.fillStyle = PAL[C.yellow]; b.fillRect(Math.round(o.x) - 4 + gl * 4, VIEW_Y + sy - 1, 4, 2);
+        }
+        continue;
+      }
       if (r.sky) {
         if (o.kind === 'rock') b.drawImage(sprite('gull'), Math.round(o.x - 8 + Math.sin(this.time * 3 + o.wy) * 4), Math.round(VIEW_Y + sy - 10));
         else {
@@ -2325,7 +2369,13 @@ export class Game {
     }
     // the settlement at the finish
     const finishSy = RY - (r.len - r.dist);
-    if (finishSy > -40 && r.sky) {
+    if (finishSy > -40 && r.tunnel) {
+      // daylight at the tunnel mouth
+      const fy = Math.round(VIEW_Y + finishSy);
+      b.fillStyle = PAL[C.white]; b.fillRect(0, fy - 60, W, 50);
+      b.fillStyle = PAL[C.yellow]; b.fillRect(0, fy - 12, W, 6);
+      b.fillStyle = PAL[C.lgreen]; b.fillRect(0, fy - 70, W, 12);
+    } else if (finishSy > -40 && r.sky) {
       // the beach comes up to meet you
       const fy = Math.round(VIEW_Y + finishSy);
       b.fillStyle = PAL[C.yellow]; b.fillRect(0, fy - 20, W, 20);
@@ -2349,7 +2399,22 @@ export class Game {
       const bob = Math.round(Math.sin(this.time * 6));
       b.fillStyle = PAL[C.white];
       if (!r.sky && Math.floor(this.time * 10) % 2) b.fillRect(Math.round(r.x) - 8, VIEW_Y + RY + 7, 16, 2);
-      if (r.sky) {
+      if (r.tunnel) {
+        // running for your life - the boulder right behind
+        const run = Math.floor(this.time * 10) % 2;
+        b.drawImage(sprite(run ? 'heroUp1' : 'heroUp2'), Math.round(r.x - 8), VIEW_Y + RY - 10);
+        const gap = 40 + r.hp * 14 - (r.done && r.hp <= 0 ? 40 : 0);
+        const bx = this.river(r.dist - gap / 2, r.sea).cx, by = VIEW_Y + RY + gap - 10;
+        const rot = Math.floor(r.dist / 6) % 4;
+        for (let yy = -26; yy <= 26; yy += 2) {
+          const half = Math.round(Math.sqrt(Math.max(0, 26 * 26 - yy * yy)));
+          b.fillStyle = PAL[yy < -14 ? C.grey : yy < 10 ? C.dgrey : C.black];
+          b.fillRect(Math.round(bx - half), Math.round(by + yy), half * 2, 2);
+        }
+        b.fillStyle = PAL[C.black];
+        for (let k = 0; k < 5; k++) { const a = (k / 5) * Math.PI * 2 + rot * 0.4; b.fillRect(Math.round(bx + Math.cos(a) * 14), Math.round(by + Math.sin(a) * 14), 4, 3); }
+        b.fillStyle = PAL[C.lgrey]; b.fillRect(Math.round(bx - 10), Math.round(by - 20), 8, 2);
+      } else if (r.sky) {
         // castaway hanging under a canvas glider
         this.drawGlider(Math.round(r.x), VIEW_Y + RY - 6 + bob, r.tilt);
       } else if (r.storm) {
