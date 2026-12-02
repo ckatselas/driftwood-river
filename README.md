@@ -52,6 +52,15 @@ Just as you reach the harbour, a giant whale rises and swallows the ship whole. 
 - **Finale:** the spout blasts you out of the blowhole. Glide down to the beach, dodging gulls and gusts. If you crash, the whale scoops you up again and the glider needs a spar to repair.
 - Each gulp washes in fish and spars. You can cook fish over the lantern, drink from the water barrel and sleep in the dry fold of the cheek.
 
+## Level 5: Mysterious Volcano
+Blown into the crater, you land in a dark cave beneath the hole you fell through. Sunlight falls on a bronze mirror. Lava is the barrier now, and there are no flames: light is everything.
+- **Mirrors:** tap ROTATE to turn one 45°. Angle them to bounce the beam from mirror to mirror, over lava and through gaps in walls. Each cave lights up as the beam reaches it. Some mirrors need fixing first: wipe off the ash, chip away the lava crust (hatchet), clear the rubble, or knock a seized pivot loose with a rock.
+- **The landing cave:** load 3 rocks into a counterweight basket to lower a stone bridge over the lava.
+- **The grotto:** find a magnifying glass and dry moss, stuff the moss into the roots blocking the tunnel, and focus the sunbeam on them to burn through. The glass also roasts mushrooms and fish in the beam.
+- **The temple:** whispers in the dark and drifting spirit lights. Shine the light onto the altar to raise a ghostly priest, who shows four glyphs. Turn the statues to match and touch the altar. Get it wrong and an icy wind knocks you back.
+- **The sun chamber:** set the red gem from the altar in its pedestal to turn the light red, then aim it at the carved sun to reveal the way out.
+- The heat near the lava drains Energy faster. Water drips from the ceiling, mushrooms regrow overnight, and you sleep on a dry ledge.
+
 ## Run locally
 ```
 npm install

@@ -222,6 +222,34 @@ const ART = {
     '.....0..', '....070.', '....070.', '...01070', '..011070', '..0.1070', '00000700', '07878870',
     '08787870', '0788b070', '.0b0b870', '.0787870', '..00000.', '.bbbbbb.', '........', '........',
   ],
+  idol: [
+    '..cccc..', '.cffffc.', '.cf0f0c.', '.cffffc.', '..cccc..', '.cccccc.', 'cc....cc', 'cc....cc',
+    'cc....cc', 'cc....cc', '.cccccc.', '..cccc..', '.bbbbbb.', 'bccccccb', 'bbbbbbbb', '........',
+  ],
+  altar: [
+    '........', '........', '........', '........', '........', '.cccccc.', 'cffffffc', 'cccccccc',
+    '.bccccb.', '.bc77cb.', '.bccccb.', 'bbbbbbbb', 'bccccccb', 'bbbbbbbb', '........', '........',
+  ],
+  pedestal: [
+    '........', '........', '........', '........', '........', '........', '..cccc..', '.cffffc.',
+    '..cccc..', '...cc...', '...cf...', '...cc...', '...cf...', '..cccc..', '.bbbbbb.', '........',
+  ],
+  basket: [
+    '....9...', '....9...', '....9...', '....9...', '....9...', '....9...', '..8998..', '.898898.',
+    '89888898', '98988989', '89898898', '.888888.', '..9999..', '........', '........', '........',
+  ],
+  shrooms: [
+    '........', '........', '........', '........', '........', '........', '........', '.33...33',
+    '3e33.3e3', '.33..333', '..1...1.', '..1...1.', '.b1b.b1b', '........', '........', '........',
+  ],
+  moss: [
+    '........', '........', '........', '........', '........', '........', '........', '........',
+    '........', '.d.7.d..', 'd7d7d7d.', '7d7d7d7d', '.d7d7d7.', '.555555.', '........', '........',
+  ],
+  roots: [
+    '9.8..9.9', '.9.99.8.', '9.8..9.9', '.99.89..', '8..9..99', '.9.98.9.', '99.9..8.', '.8..99.9',
+    '9.99..9.', '.9..8.99', '9.8.99..', '.99..9.8', '9..9.8.9', '.8.99..9', '99..9.8.', '.9.8..99',
+  ],
   looselogs: [
     '........', '........', '........', '.999999.', '98888889', '97888789', '.999999.', '........',
     '........', '..999999', '.9888888', '.9878887', '..999999', '........', '........', '........',
@@ -314,7 +342,7 @@ const groundCache = new Map();
 // Ground tiles vary per position, so cache by type + small position variant.
 export function groundTile(type, tx, ty, frame = 0) {
   const variant = (tx * 7 + ty * 13) % 4;
-  const key = type + variant + (type === 'w' || type === 'g' || type === 's' || type === 'throat' ? '_' + frame : '');
+  const key = type + variant + (type === 'w' || type === 'g' || type === 's' || type === 'throat' || type === 'lava' ? '_' + frame : '');
   let c = groundCache.get(key);
   if (c) return c;
   c = makeCanvas(16, 16);
@@ -364,6 +392,32 @@ export function groundTile(type, tx, ty, frame = 0) {
     case 'throat': {
       g.fillStyle = PAL[0]; g.fillRect(0, 0, 16, 16);
       for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) if ((x + y * 2 + frame) % 7 === 0) fat(g, x, y, 2);
+      break;
+    }
+    case 'lava': {
+      g.fillStyle = PAL[2]; g.fillRect(0, 0, 16, 16);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) {
+        const h = hash(x + vx * 8, y + vy * 3, 17);
+        const wave = Math.sin((x + vx * 8) * 0.9 + (y + frame * 2) * 0.5);
+        if (wave > 0.75) fat(g, x, y, 7); else if (wave > 0.35) fat(g, x, y, 8); else if (h < 0.06) fat(g, x, y, 0);
+      }
+      break;
+    }
+    case 'tfloor': {
+      g.fillStyle = PAL[8]; g.fillRect(0, 0, 16, 16);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) {
+        if (y % 8 === 7 || x % 4 === 3) fat(g, x, y, 9);
+        else if (hash(x + vx * 8, y + vy, 18) < 0.05) fat(g, x, y, 7);
+      }
+      break;
+    }
+    case 'twall': {
+      g.fillStyle = PAL[9]; g.fillRect(0, 0, 16, 16);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 8; x++) {
+        const step = (y >> 2) % 2 ? (x + 1) % 4 === 0 : x % 4 === 0;
+        if (y % 4 === 0 || step) fat(g, x, y, 0);
+        else if ((x === 3 || x === 4) && (y === 6 || y === 9)) fat(g, x, y, 8);
+      }
       break;
     }
     case 'deck': {
