@@ -1727,6 +1727,11 @@ export class Game {
         'WATCH YOUR ENERGY. EAT, AND REST AT A FIRE. STUCK? TAP HINT.',
       ];
       this.messages = wrap(pages[this.helpPage], COLS2).map(t => ({ text: t, t: -99 }));
+    } else if (this.levelSelect) {
+      this.messages = [
+        { text: 'CHOOSE A LEVEL TO START', t: -99 },
+        { text: 'A NEW GAME FROM.', t: -99 },
+      ];
     } else {
       this.messages = [
         { text: 'BUILD A RAFT. ESCAPE THE', t: -99 },
@@ -1735,7 +1740,14 @@ export class Game {
     }
     this.messagePanel();
     const list = [];
-    if (this.helpPage >= 0) {
+    if (this.levelSelect) {
+      // every unlocked level: all completed ones plus the next
+      const names = ['', 'THE RIVER', 'THE LIGHTHOUSE', 'STORM AT SEA', 'INSIDE THE WHALE'];
+      for (let lv = 1; lv <= this.firstOpenLevel(); lv++) {
+        list.push({ label: 'LEVEL ' + lv + ': ' + names[lv], fn: () => { this.levelSelect = false; this.startAt(lv); } });
+      }
+      list.push({ label: 'BACK', more: true, fn: () => { this.levelSelect = false; } });
+    } else if (this.helpPage >= 0) {
       list.push({ label: this.helpPage < 2 ? 'NEXT' : 'GOT IT', fn: () => { this.helpPage = this.helpPage < 2 ? this.helpPage + 1 : -1; } });
     } else {
       if (this.hasSave()) list.push({ label: 'CONTINUE', fn: () => { if (!this.load()) this.newGame(); } });
@@ -1744,7 +1756,7 @@ export class Game {
       // preview builds lead with the unlocked level
       if (preview) list.unshift({ label: 'PLAY LEVEL ' + open, fn: () => this.startAt(open) });
       list.push({ label: 'NEW GAME', fn: () => this.newGame() });
-      if (open >= 2 && !preview) list.push({ label: 'START AT LEVEL ' + open, fn: () => this.startAt(open) });
+      if (open >= 2) list.push({ label: 'SELECT LEVEL', fn: () => { this.levelSelect = true; } });
       list.push({ label: 'HOW TO PLAY', fn: () => { this.helpPage = 0; } });
       if (list.length < this.maxButtons) list.push({ label: isMuted() ? 'SOUND: OFF' : 'SOUND: ON', fn: () => setMuted(!isMuted()) });
     }
@@ -2111,7 +2123,14 @@ export class Game {
       case 'l': G('deck'); S('lamps'); break;
       case 'z': G('deck'); S('hammock'); break;
       case 'm': G('deck'); S('desk'); break;
-      case 'E': G('deck'); S('wheel'); break;
+      case 'E': {
+        G('deck');
+        // dark plinth so the brass wheel stands out on the deck
+        b.fillStyle = PAL[C.dgrey]; b.fillRect(x + 1, y + 1, 14, 14);
+        S('wheel');
+        if (Math.floor(this.time * 2) % 2) { b.fillStyle = PAL[C.white]; b.fillRect(x + 6, y + 4, 2, 1); }
+        break;
+      }
       case 'U': G(this.isFloodedTile(wx, wy) ? 's' : 'holdfloor'); S(this.flags.crates && this.flags.crates[wx + ',' + wy] ? 'crateOpen' : 'crate'); break;
       case 'j': G('holdfloor'); S(this.flags.chest ? 'chestopen' : 'chest'); break;
       case 'O': G('holdfloor'); S('locker'); break;
@@ -2134,7 +2153,7 @@ export class Game {
         const wet = ph === 'high' || ph === 'falling' || (ph === 'rising' && Math.floor(this.time * 2 + wx + wy) % 3 === 0);
         G(wet ? 's' : 'wetsand');
         if (t === 'o') S('rockpool');
-        if (t === 'Z') S('wreck');
+        if (t === 'Z') S('shipwreck');
         break;
       }
       case 'd': G('sand'); S('driftwood'); break;
