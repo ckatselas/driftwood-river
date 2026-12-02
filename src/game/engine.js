@@ -1239,7 +1239,7 @@ export class Game {
     const r = this.r;
     if (r.done) {
       r.done += dt;
-      if (r.done > 2.5) { if (r.hp > 0) { if (r.sky) this.win(); else this.levelComplete(true, r.storm ? 4 : r.sea ? 3 : 2); } else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
+      if (r.done > 2.5) { if (r.hp > 0) { if (r.sky) this.startCutscene('volcano'); else if (r.storm) this.startCutscene('whale'); else this.levelComplete(true, r.sea ? 3 : 2); } else if (r.sky) this.wreckGlider(); else if (r.storm) this.wreckShip(); else if (r.sea) this.wreckDinghy(); else this.wreckRaft(); }
       return;
     }
     if (r.breakAt && r.dist >= r.breakAt) {
@@ -1433,6 +1433,7 @@ export class Game {
       this.updatePlayer(dt);
     }
     else if (this.mode === 'rapids') this.updateRapids(dt);
+    else if (this.mode === 'cutscene') this.updateCutscene(dt);
   }
 
   updateWhale(dt) {
@@ -1595,6 +1596,7 @@ export class Game {
     else if (this.mode === 'win') this.renderWin();
     else if (this.mode === 'over') this.renderOver();
     else if (this.mode === 'levelup') this.renderLevelUp();
+    else if (this.mode === 'cutscene') this.renderCutscene();
 
     const ctx = this.ctx;
     ctx.imageSmoothingEnabled = false;
@@ -2320,11 +2322,7 @@ export class Game {
       if (!r.sky && Math.floor(this.time * 10) % 2) b.fillRect(Math.round(r.x) - 8, VIEW_Y + RY + 7, 16, 2);
       if (r.sky) {
         // castaway hanging under a canvas glider
-        const gx = Math.round(r.x), gy = VIEW_Y + RY - 6 + bob;
-        const tilt = Math.round(r.tilt * 3);
-        for (let i = 0; i < 14; i++) { b.fillStyle = PAL[i % 3 ? C.white : C.lgrey]; b.fillRect(gx - 2 - i * 2, gy - 6 + i / 2 + (i * tilt) / 7, 2, 3); b.fillRect(gx + i * 2, gy - 6 + i / 2 - (i * tilt) / 7, 2, 3); }
-        b.fillStyle = PAL[C.orange]; b.fillRect(gx - 1, gy - 8, 2, 12);
-        b.drawImage(sprite('heroDown1'), 0, 0, 16, 10, gx - 8, gy - 2, 16, 10);
+        this.drawGlider(Math.round(r.x), VIEW_Y + RY - 6 + bob, r.tilt);
       } else if (r.storm) {
         // you are sailing the ship itself
         this.drawShip(Math.round(r.x - 20), VIEW_Y + RY - 30 + bob, false);
@@ -2417,23 +2415,188 @@ export class Game {
   }
 
   // ---------- win
+  drawGlider(gx, gy, tiltF = 0) {
+    const b = this.b, tilt = Math.round(tiltF * 3);
+    for (let i = 0; i < 14; i++) { b.fillStyle = PAL[i % 3 ? C.white : C.lgrey]; b.fillRect(gx - 2 - i * 2, gy - 6 + i / 2 + (i * tilt) / 7, 2, 3); b.fillRect(gx + i * 2, gy - 6 + i / 2 - (i * tilt) / 7, 2, 3); }
+    b.fillStyle = PAL[C.orange]; b.fillRect(gx - 1, gy - 8, 2, 12);
+    b.drawImage(sprite('heroDown1'), 0, 0, 16, 10, gx - 8, gy - 2, 16, 10);
+  }
+
+  // ---------- cutscenes (tap SKIP to jump to the end)
+  startCutscene(kind) {
+    this.cut = { kind, step: 0, len: kind === 'whale' ? 8.5 : 7.5 };
+    this.messages = [];
+    this.setMode('cutscene');
+  }
+
+  updateCutscene() {
+    const c = this.cut, t = this.modeT;
+    const beats = c.kind === 'whale' ? [
+      [0.1, () => this.say('HARBOUR LIGHTS! HOME AT LAST...')],
+      [1.4, () => { sfx.splash(); this.say('...BUT THE SEA AHEAD BEGINS TO BULGE.'); }],
+      [3.0, () => { sfx.crash(); this.say('A GIANT WHALE RISES AND OPENS ITS JAWS!'); }],
+      [4.7, () => { sfx.timber(); this.shake = 0.6; this.say('GULP! THE WHOLE SHIP IS SWALLOWED!'); }],
+      [6.2, () => { sfx.collapse(); this.say('EVERYTHING GOES BLACK...'); }],
+    ] : [
+      [0.1, () => this.say('LAND AHEAD - AN ISLAND WITH A SMOKING MOUNTAIN. YOU LINE UP FOR THE BEACH...')],
+      [3.0, () => { sfx.splash(); this.say('WHOOSH! A HOT GUST CATCHES THE WINGS!'); }],
+      [4.6, () => { sfx.error(); this.say('YOU ARE BLOWN UP... AND UP... TOWARDS THE CRATER!'); }],
+      [5.7, () => { sfx.crash(); this.shake = 0.5; this.say('DOWN INTO THE VOLCANO YOU GO...'); }],
+    ];
+    while (c.step < beats.length && t >= beats[c.step][0]) { beats[c.step][1](); c.step++; }
+    if (t >= c.len) this.endCutscene();
+  }
+
+  endCutscene() {
+    const kind = this.cut.kind;
+    this.cut = null;
+    if (kind === 'whale') this.levelComplete(true, 4);
+    else this.win();
+  }
+
+  renderCutscene() {
+    const b = this.b, t = this.modeT;
+    this.statusBar();
+    b.save();
+    b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
+    b.translate(this.shake > 0 ? Math.round((Math.random() - 0.5) * 6) : 0, VIEW_Y);
+    if (this.cut && this.cut.kind === 'whale') this.drawWhaleScene(t);
+    else this.drawVolcanoScene(t, true);
+    // fade to black at the end
+    const len = this.cut ? this.cut.len : 1;
+    const fade = clamp((t - (len - 1.6)) / 1.2, 0, 1);
+    if (fade > 0) { b.globalAlpha = fade; b.fillStyle = PAL[C.black]; b.fillRect(0, 0, W, VIEW_H); b.globalAlpha = 1; }
+    b.restore();
+    this.messagePanel();
+    this.drawButtons([{ label: 'SKIP', more: true, fn: () => this.endCutscene() }]);
+  }
+
+  // the harbour, the ship... and the whale
+  drawWhaleScene(t) {
+    const b = this.b, seaY = 150;
+    const smooth = (a, z) => { const k = clamp((t - a) / (z - a), 0, 1); return k * k * (3 - 2 * k); };
+    // stormy sky, harbour lights on the horizon, rain
+    b.fillStyle = PAL[C.blue]; b.fillRect(0, 0, W, seaY);
+    for (let i = 0; i < 9; i++) { b.fillStyle = PAL[Math.floor(this.time * 3 + i) % 4 ? C.yellow : C.white]; b.fillRect(18 + i * 13, seaY - 6, 2, 2); }
+    b.fillStyle = PAL[C.dgrey]; b.fillRect(10, seaY - 4, 120, 4);
+    this.drawRain(0, seaY);
+    // sea
+    b.fillStyle = PAL[C.blue]; b.fillRect(0, seaY, W, VIEW_H - seaY);
+    for (let y = seaY; y < VIEW_H; y += 4) for (let k = 0; k < 3; k++) {
+      const x = Math.floor((hash(y, k, 61) * W + this.time * 20 * (k + 1)) % W);
+      b.fillStyle = PAL[k ? C.lblue : C.white]; b.fillRect(x, y, 8, 2);
+    }
+    // the whale's head rises, gapes, swallows, and sinks
+    const top = 340 - 220 * smooth(1.3, 2.9) + 240 * smooth(5.4, 7.2);
+    const open = smooth(2.9, 3.4) * (1 - smooth(4.5, 4.9));
+    const cx = 205, hw = 112, upperH = 66, gap = Math.round(open * 86), lowerH = 92;
+    const shipX = Math.round(30 + 150 * smooth(0, 4.3)), shipY = 176;
+    const shipVisible = t < 4.85;
+    const rowFill = (y0, h, col, round) => {
+      for (let y = 0; y < h; y += 2) {
+        const yy = Math.round(top + y0 + y);
+        // 'round' = an oval (upper jaw); otherwise wide at the top, curving in towards the chin
+        const edge = round ? Math.round(Math.sqrt(Math.max(0, 1 - Math.pow((y - h / 2) / (h / 2 + 4), 2))) * hw)
+          : Math.round(Math.sqrt(Math.max(0, 1 - Math.pow(y / (h + 6), 2))) * hw);
+        b.fillStyle = PAL[col(y)]; b.fillRect(cx - edge, yy, edge * 2, 2);
+      }
+    };
+    if (top < VIEW_H) {
+      // mouth interior (behind the ship)
+      if (gap > 0) { b.fillStyle = PAL[C.black]; b.fillRect(cx - hw + 6, Math.round(top + upperH), hw * 2 - 12, gap); }
+    }
+    if (shipVisible) this.drawShip(shipX, shipY - (gap > 0 && shipX > 120 ? Math.round(gap / 3) : 0), true);
+    if (top < VIEW_H) {
+      // upper jaw with a fringe of baleen
+      rowFill(0, upperH, (y) => (y < 6 ? C.grey : C.dgrey), true);
+      b.fillStyle = PAL[C.lgrey];
+      for (let x = cx - hw + 10; x < cx + hw - 10; x += 6) b.fillRect(x, Math.round(top + upperH - 2), 2, 8);
+      // eye
+      b.fillStyle = PAL[C.white]; b.fillRect(cx + 62, Math.round(top + 26), 10, 8);
+      b.fillStyle = PAL[C.black]; b.fillRect(cx + 66, Math.round(top + 28), 4, 4);
+      // lower jaw with grooves
+      rowFill(upperH + gap, lowerH, (y) => (y % 8 === 4 ? C.lgrey : C.dgrey), false);
+      // waterline over the submerged part
+      const wl = seaY + 30;
+      b.globalAlpha = 0.55; b.fillStyle = PAL[C.blue]; b.fillRect(cx - hw - 4, wl, hw * 2 + 8, VIEW_H - wl); b.globalAlpha = 1;
+      // splash where it breaks the surface
+      if (t > 1.3 && t < 3.2) for (let k = 0; k < 14; k++) { b.fillStyle = PAL[C.white]; b.fillRect(cx - hw + hash(k, Math.floor(t * 8), 62) * hw * 2, wl - 6 - hash(k, 1, 63) * 20, 3, 3); }
+    }
+    if (this.bolt > 0) this.bolt -= 1 / 60;
+    if (Math.random() < 0.01) this.bolt = 0.12;
+    if (this.bolt > 0) { b.globalAlpha = 0.5; b.fillStyle = PAL[C.white]; b.fillRect(0, 0, W, VIEW_H); b.globalAlpha = 1; }
+  }
+
+  // an island with a smoking volcano; with the glider, the gust blows you into the crater
+  drawVolcanoScene(t, withGlider) {
+    const b = this.b, seaY = 232;
+    const smooth = (a, z) => { const k = clamp((t - a) / (z - a), 0, 1); return k * k * (3 - 2 * k); };
+    b.fillStyle = PAL[C.cyan]; b.fillRect(0, 0, W, seaY);
+    // clouds
+    for (let k = 0; k < 4; k++) { const x = Math.floor((k * 97 + this.time * 6) % (W + 60)) - 60; b.fillStyle = PAL[C.white]; b.fillRect(x, 20 + k * 22, 44, 6); b.fillRect(x + 8, 14 + k * 22, 26, 6); }
+    // sea
+    b.fillStyle = PAL[C.blue]; b.fillRect(0, seaY, W, VIEW_H - seaY);
+    for (let y = seaY + 2; y < VIEW_H; y += 4) { const x = Math.floor((hash(y, 2, 64) * W + this.time * 18) % W); b.fillStyle = PAL[C.lblue]; b.fillRect(x, y, 10, 2); }
+    // the volcano: a stepped cone with a glowing crater
+    const peakX = 210, peakY = 96, baseY = seaY - 6;
+    for (let y = peakY; y < baseY; y += 2) {
+      const half = 16 + (y - peakY) * 0.95;
+      b.fillStyle = PAL[y < peakY + 30 ? C.dgrey : y < peakY + 80 ? C.brown : C.green];
+      b.fillRect(Math.round(peakX - half), y, Math.round(half * 2), 2);
+      if ((y >> 1) % 7 === 0) { b.fillStyle = PAL[C.orange]; b.fillRect(Math.round(peakX - half / 2), y, 4, 2); }
+    }
+    b.fillStyle = PAL[C.black]; b.fillRect(peakX - 14, peakY - 2, 28, 6);
+    const glow = Math.floor(this.time * 6) % 2;
+    b.fillStyle = PAL[glow ? C.orange : C.red]; b.fillRect(peakX - 10, peakY, 20, 3);
+    b.fillStyle = PAL[C.yellow]; b.fillRect(peakX - 4 + glow * 2, peakY, 6, 2);
+    // smoke
+    for (let k = 0; k < 6; k++) {
+      const age = (this.time * 0.6 + k / 6) % 1;
+      const r = 4 + age * 14;
+      b.fillStyle = PAL[age < 0.5 ? C.grey : C.lgrey];
+      b.fillRect(Math.round(peakX - r + Math.sin(k + this.time) * 6 + age * 20), Math.round(peakY - 8 - age * 80), Math.round(r * 2), Math.round(r));
+    }
+    // beach and palms at the foot of the volcano
+    b.fillStyle = PAL[C.yellow]; b.fillRect(40, baseY - 2, 280, 8);
+    b.drawImage(sprite('palm'), 70, baseY - 18); b.drawImage(sprite('palm'), 280, baseY - 18);
+    if (!withGlider) return;
+    // the glide: towards the beach, then the gust carries you up and into the crater
+    const land = smooth(0, 3.0), gust = smooth(3.0, 5.6), drop = smooth(5.6, 6.2);
+    let gx = 10 + 90 * land, gy = 40 + 165 * land;
+    gx += (peakX - gx) * gust; gy += (peakY - 30 - gy) * gust - Math.sin(gust * Math.PI) * 50;
+    gy += 30 * drop;
+    if (t < 6.2) this.drawGlider(Math.round(gx), Math.round(gy), t > 3 && t < 5.6 ? Math.sin(t * 9) : 0.3);
+    // the gust itself
+    if (t > 2.8 && t < 5.2) {
+      b.fillStyle = PAL[C.white];
+      for (let k = 0; k < 10; k++) {
+        const a = this.time * 8 + k;
+        b.fillRect(Math.round(gx - 30 + k * 6 + Math.cos(a) * 6), Math.round(gy + 10 + Math.sin(a) * 6), 4, 2);
+      }
+    }
+    // a puff of smoke and sparks as you vanish into the crater
+    if (t > 6.0) for (let k = 0; k < 16; k++) { b.fillStyle = PAL[k % 3 ? C.orange : C.yellow]; b.fillRect(peakX - 12 + hash(k, 5, 65) * 24, peakY - 4 - hash(k, Math.floor(t * 10), 66) * 30, 2, 2); }
+  }
+
   renderWin() {
     const b = this.b;
     this.statusBar();
     b.save();
     b.beginPath(); b.rect(0, VIEW_Y, W, VIEW_H); b.clip();
-    this.drawRiverScene({ dist: this.time * 8, x: 160, sea: true }, false);
+    b.translate(0, VIEW_Y);
+    this.drawVolcanoScene(99, false);
     b.restore();
-    this.drawShip(140, VIEW_Y + 200, true);
-    b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 24, 280, 128);
-    b.fillStyle = PAL[C.yellow]; b.fillRect(20, VIEW_Y + 24, 280, 2); b.fillRect(20, VIEW_Y + 150, 280, 2);
-    const ramp = [C.yellow, C.white, C.cyan, C.lgreen];
-    drawText(b, 'HOME AT LAST!', 82, VIEW_Y + 36, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
-    drawText(b, 'DAYS SURVIVED: ' + this.day, 52, VIEW_Y + 66, PAL[C.white], 2);
-    drawText(b, 'ACTIONS TAKEN: ' + this.actions, 52, VIEW_Y + 86, PAL[C.white], 2);
-    const rank = this.day <= 2 ? 'MASTER RAFTER' : this.day <= 4 ? 'RIVER GUIDE' : this.day <= 7 ? 'SURVIVOR' : 'CASTAWAY';
-    drawText(b, 'RANK: ' + rank, 52, VIEW_Y + 116, PAL[C.yellow], 2);
+    b.fillStyle = PAL[C.black]; b.fillRect(20, VIEW_Y + 140, 280, 150);
+    b.fillStyle = PAL[C.orange]; b.fillRect(20, VIEW_Y + 140, 280, 2); b.fillRect(20, VIEW_Y + 288, 280, 2);
+    const ramp = [C.yellow, C.white, C.orange, C.lred];
+    drawText(b, 'LEVEL 4 COMPLETE!', 58, VIEW_Y + 152, PAL[ramp[Math.floor(this.time * 6) % ramp.length]], 2);
+    drawText(b, 'DAYS SURVIVED: ' + this.day, 46, VIEW_Y + 178, PAL[C.white], 2);
+    drawText(b, 'ACTIONS TAKEN: ' + this.actions, 46, VIEW_Y + 196, PAL[C.white], 2);
+    drawText(b, 'LEVEL 5:', 46, VIEW_Y + 226, PAL[C.orange], 2);
+    drawText(b, 'MYSTERIOUS VOLCANO', 46, VIEW_Y + 244, PAL[C.orange], 2);
+    if (Math.floor(this.time * 2) % 2) drawText(b, 'COMING SOON...', 46, VIEW_Y + 266, PAL[C.yellow], 2);
     this.messagePanel();
-    this.drawButtons([{ label: 'PLAY AGAIN', fn: () => this.newGame() }, { label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }]);
+    this.drawButtons([{ label: 'TITLE SCREEN', fn: () => { this.messages = []; this.setMode('title'); } }, { label: 'PLAY LEVEL 4 AGAIN', fn: () => this.startAt(4) }]);
   }
+
 }
