@@ -58,7 +58,7 @@ export const L6 = {
   ANSWER: [0, 1, 3],          // sun, moon, jaguar
   START_RINGS: [2, 3, 1],
   BRANCHES: [[6, 2], [3, 8]],
-  COFFEE: [[2, 19], [4, 19], [3, 21]], COFFEE_MAX: 3, COFFEE_REGROW: 20, BASKET_MAX: 12,
+  COFFEE: [[2, 19], [4, 19], [3, 21]], COFFEE_MAX: 3, COFFEE_REGROW: 30, BASKET_MAX: 12,
   STONES: [[3, 3], [6, 4], [4, 7], [7, 9], [3, 10]],
 };
 
