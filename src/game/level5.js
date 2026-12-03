@@ -89,11 +89,15 @@ const DIRS8 = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, 
 // things that stop light
 const BLOCK = new Set(['#', 'Z', 'D', 'W', 'b', 'r', 'w', 'm', 'g', 'd', '1', '2', '3', '4']);
 
+// the glyph order is shuffled every time the level starts, so it can only be learned from the ghost
+function shuffled(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const ans5 = (g) => (g.flags && g.flags.answer) || L5.ANSWER;
+
 export function setup5(g) {
   g.flags = {
     mirrors: JSON.parse(JSON.stringify(L5.MIRRORS)),
     rocksLoaded: 0, bridge: false, glass: false, mossPlaced: false, roots: false,
-    statues: [0, 0, 0, 0], templeOpen: false, gemTaken: false, gemPlaced: false, exit: false,
+    statues: [0, 0, 0, 0], answer: shuffled([0, 1, 2, 3]), templeOpen: false, gemTaken: false, gemPlaced: false, exit: false,
     altarSeen: false, diskTried: false, shrooms: [],
   };
   g.whisperT = 18;
@@ -152,7 +156,7 @@ export function update5(g, dt) {
   // the altar wakes the first time sunlight touches it
   if (g.beam.hits.altar && !f.altarSeen) {
     f.altarSeen = true; sfx.collapse(); g.shake = 0.3;
-    g.say('SUNLIGHT FLOODS THE ALTAR... A PALE, GHOSTLY PRIEST RISES ABOVE IT! FOUR GLYPHS BURN IN THE AIR: ' + L5.ANSWER.map(i => L5.GLYPHS[i]).join(', ') + '.');
+    g.say('SUNLIGHT FLOODS THE ALTAR... A PALE, GHOSTLY PRIEST RISES ABOVE IT! FOUR GLYPHS BURN IN THE AIR: ' + ans5(g).map(i => L5.GLYPHS[i]).join(', ') + '.');
     g.save();
   }
   // red light on the carved sun opens the way out
@@ -275,7 +279,7 @@ export function actions5(g) {
       }
       case 'A':
         if (!f.templeOpen) push({ label: 'PLACE YOUR HANDS ON THE ALTAR', fn: work(2, () => {
-          const ok = f.statues.every((v, i) => v === L5.ANSWER[i]);
+          const ok = f.statues.every((v, i) => v === ans5(g)[i]);
           if (ok) {
             f.templeOpen = true; g.world[L5.DOOR.y][L5.DOOR.x] = 'T'; sfx.fanfare(); g.shake = 0.6;
             g.say('THE GHOST BOWS ITS HEAD AND FADES... THE TEMPLE DOOR GRINDS OPEN, AND A RED GEMSTONE GLOWS ON THE ALTAR.');
@@ -330,7 +334,7 @@ export function hint5(g) {
     if (m['16,4'].state === 'crust') return 'THE TEMPLE MIRROR IS LOCKED IN COOLED LAVA. CHIP IT FREE WITH YOUR HATCHET.';
     if (m['21,4'].state === 'rubble') return 'ANOTHER MIRROR IS BURIED UNDER RUBBLE. CLEAR IT.';
     if (!f.altarSeen) return 'BOUNCE THE LIGHT ACROSS THE TEMPLE AND UP ONTO THE ALTAR. SOMETHING IS WAITING THERE...';
-    return 'SET THE FOUR STATUES TO THE GLYPHS THE GHOST SHOWED (LEFT TO RIGHT): ' + L5.ANSWER.map(i => L5.GLYPHS[i]).join(', ') + '. THEN TOUCH THE ALTAR.';
+    return 'SET THE FOUR STATUES TO THE GLYPHS THE GHOST SHOWED (LEFT TO RIGHT): ' + ans5(g).map(i => L5.GLYPHS[i]).join(', ') + '. THEN TOUCH THE ALTAR.';
   }
   if (!f.gemTaken) return 'TAKE THE RED GEM FROM THE ALTAR.';
   if (!f.gemPlaced) return 'CARRY THE GEM DOWN TO THE SUN CHAMBER AND SET IT IN THE PEDESTAL.';
@@ -483,7 +487,7 @@ export function drawExtras5(g) {
     }
     b.fillStyle = PAL[C.black]; b.fillRect(ax - 2, ay + 2, 1, 1); b.fillRect(ax + 2, ay + 2, 1, 1);
     // the clue: four glyphs hanging in the air
-    for (let i = 0; i < 4; i++) drawGlyph(b, L5.ANSWER[i], 17 * TILE + i * 22, TILE - 6);
+    for (let i = 0; i < 4; i++) drawGlyph(b, ans5(g)[i], 17 * TILE + i * 22, TILE - 6);
   }
   // caption: how many caves the light reaches
   const n = g.litRegions ? g.litRegions.size : 0;

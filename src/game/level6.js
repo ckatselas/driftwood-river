@@ -75,12 +75,23 @@ export const L6_NAMES = {
 const WALK = new Set(['.', ',', ':', 'p', '=', 'L', 'B']);
 export function isWalk6(t) { return WALK.has(t); }
 
+// a fresh festival date every time the level starts: three different glyphs, and every ring starts wrong
+function newCalendar() {
+  const pool = [0, 1, 2, 3];
+  for (let i = 3; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const answer = pool.slice(0, 3);
+  const rings = answer.map(a => (a + 1 + Math.floor(Math.random() * 3)) % 4);
+  return { answer, rings };
+}
+const ans6 = (g) => (g.flags && g.flags.answer) || L6.ANSWER;
+const dateText = (g) => ans6(g).map((a, i) => 'THE ' + L6.RINGS[i] + ' RING TO THE ' + L6.GLYPHS[a]).join(', ').replace(/, ([^,]*)$/, ' AND $1');
+
 export function setup6(g) {
   g.flags = {
     stage: 1, clock: 0.12, intake: false, canalClear: false,
     gates: [0, 0, 0, 0], soak: [0, 0, 0, 0], soaked: [false, false, false, false], broken: [false, false, true, false], over: [0, 0, 0, 0],
     millFixed: false, marketDay: 0, picked: [], fruit: [], taken: [], captainPaid: false, blade: false,
-    rings: L6.START_RINGS.slice(), coffee: [3, 3, 3], coffeeT: 0, festival: false, fireworks: 0, canoeFree: false, heatWarned: 0, duskWarned: 0, drainWarned: false,
+    ...newCalendar(), coffee: [3, 3, 3], coffeeT: 0, festival: false, fireworks: 0, canoeFree: false, heatWarned: 0, duskWarned: 0, drainWarned: false,
   };
   g.wet = new Set(); g.wheel = false;
 }
@@ -297,7 +308,7 @@ export function actions6(g) {
           if (!g.count('ROPE')) buy('ROPE', 3, 'A COIL OF STRONG AGAVE-FIBRE ROPE.'); }
         break;
       case 'E':
-        push({ label: 'TALK TO THE ELDERS', fn: () => { g.actions++; g.say(elders(g)); } });
+        push({ label: 'TALK TO THE ELDERS', fn: () => { g.actions++; if (f.stage >= 4) f.heardDate = true; g.say(elders(g)); } });
         break;
       case 'P':
         if (f.stage < 2) push({ label: 'TALK TO THE CAPTAIN', fn: () => g.say('"A STRANGER FROM THE VOLCANO? HA! SAVE OUR CROPS FIRST, SPIRIT, THEN WE WILL TALK."') });
@@ -348,17 +359,17 @@ function elders(g) {
   if (f.stage === 1) return '"A SPIRIT FROM THE MOUNTAIN? THEN SHOW US YOUR POWER. OUR CANALS ARE BLOCKED AND THE TERRACES ARE DYING. BRING THE WATER BACK TO ALL FOUR."';
   if (f.stage === 2) return '"THE MAIZE LIVES! YOU ARE WELCOME TO TRADE. EARN CACAO AT THE MILL, THE CISTERN, THE CACAO TREES AND THE COFFEE BUSHES. THE CAPTAIN WILL WANT A GIFT BEFORE HE PLAYS YOU."';
   if (f.stage === 3) return '"BEAT OUR CAPTAIN ON THE BALL COURT AND THE WHOLE VILLAGE WILL RESPECT YOU."';
-  if (!f.festival) return '"THE EARTHQUAKE KNOCKED OUR CALENDAR CROOKED. SET ITS RINGS - OUTER, MIDDLE, INNER - TO THE SUN, THE MOON AND THE JAGUAR. AT NOON THE PYRAMID\'S SHADOW WILL TELL US IF THE DAY HAS COME."';
+  if (!f.festival) return '"THE EARTHQUAKE KNOCKED OUR CALENDAR CROOKED. SET ' + dateText(g) + ' - THAT IS THIS YEAR\'S FESTIVAL DAY. AT NOON THE PYRAMID\'S SHADOW WILL TELL US IF THE DAY HAS COME."';
   return '"THE FESTIVAL HAS BEGUN! TAKE OUR CANOE TO THE COAST, FRIEND. A TRADING BOAT WAITS THERE - BUT THE BALL TEAM MEANS TO RACE YOU!"';
 }
 
 function noonCheck(g) {
   const f = g.flags;
   g.actions++;
-  const ok = f.rings.every((v, i) => v === L6.ANSWER[i]);
+  const ok = f.rings.every((v, i) => v === ans6(g)[i]);
   if (!ok) {
     sfx.error();
-    const wrong = f.rings.findIndex((v, i) => v !== L6.ANSWER[i]);
+    const wrong = f.rings.findIndex((v, i) => v !== ans6(g)[i]);
     g.say('THE SHADOW OF THE PYRAMID CREEPS ACROSS THE STONE... AND STOPS ON THE ' + L6.GLYPHS[f.rings[wrong]] + '. THE ELDERS SHAKE THEIR HEADS. NOT TODAY.');
     return;
   }
@@ -392,7 +403,8 @@ export function hint6(g) {
   if (f.stage === 3) return 'PLAY THE BALL GAME. TAP HIT JUST AS THE BALL REACHES YOUR HIP - THE MARKER IN THE GREEN ZONE SENDS IT THROUGH THE RING.';
   if (!f.festival) {
     if (!n('ROPE')) return 'THE CALENDAR RINGS ARE TOO HEAVY TO TURN BY HAND. BUY ROPE FROM THE POTTER.';
-    return 'SET THE CALENDAR RINGS TO SUN (OUTER), MOON (MIDDLE) AND JAGUAR (INNER). THEN WATCH THE SHADOW AT NOON.';
+    if (!f.heardDate) return 'ASK THE ELDERS WHAT DAY THE FESTIVAL FALLS ON THIS YEAR.';
+    return 'SET ' + dateText(g) + '. THEN WATCH THE SHADOW AT NOON.';
   }
   if (!f.canoeFree) return 'CUT THE CANOE FREE AT THE RIVER LANDING WITH YOUR OBSIDIAN BLADE.';
   return 'PADDLE FOR THE COAST - AND BEAT THE BALL TEAM TO THE SEA!';
