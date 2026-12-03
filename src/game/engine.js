@@ -40,6 +40,7 @@ const SEA_LEN = 3400;
 const STORM_LEN = 3800;
 const SKY_LEN = 3200;
 const TUNNEL_LEN = 3600;
+const READ_TIME = 1.8;
 const CANOE_LEN = 3400;      // fleeing the boulder         // gliding down to the shore
 const GULP_EVERY = 40;        // seconds between the whale's gulps
 const GULP_FAST = 20;         // ...once the glider is built, the whale gets restless
@@ -120,7 +121,9 @@ export class Game {
 
   layout() {
     // square map on top, then 3 message lines, a one-line bag and the action buttons
-    this.msgLines = this.landscape ? 5 : this.H >= 600 ? 4 : 3;
+    // as many message lines as fit while leaving room for five action buttons
+    const top = this.landscape ? 4 : STATUS_Y + STATUS_H + 4;
+    this.msgLines = clamp(Math.floor((this.H - 4 - top - 24 - 150) / 16), 3, 6);
     this.MSG_Y = this.landscape ? 4 : STATUS_Y + STATUS_H + 4;
     this.INV_Y = this.MSG_Y + this.msgLines * 16 + 4;
     this.BTN_Y = this.INV_Y + 16 + 4;
@@ -286,6 +289,7 @@ export class Game {
   }
 
   setMode(m) {
+    if (this.messages && (m === 'rapids' || m === 'ballgame')) this.flushMessages();   // action screens start with nothing left waiting
     this.mode = m;
     this.modeT = 0;
     if (m === 'title') playMusic('title');
@@ -296,8 +300,25 @@ export class Game {
   }
 
   say(text) {
-    for (const line of wrap(text, COLS2)) this.messages.push({ text: line, t: this.time });
-    while (this.messages.length > 12) this.messages.shift();
+    for (const line of wrap(text, COLS2)) {
+      const m = this.messages, prev = m[m.length - 1];
+      let t = this.time;
+      const fast = this.mode === 'rapids' || this.mode === 'ballgame';   // action screens: show it now
+      if (fast) this.flushMessages();
+      if (prev && !fast) t = Math.max(t, prev.t + prev.text.length / 60 + 0.1);
+      // the line this one would push off the panel must have been readable for a while first
+      const k = m.length - this.msgLines;
+      if (k >= 0 && !fast) t = Math.max(t, m[k].t + m[k].text.length / 60 + READ_TIME);
+      m.push({ text: line, t });
+    }
+    while (this.messages.length > 24) this.messages.shift();
+  }
+
+  // lines still waiting their turn
+  msgQueued() { return this.messages.some(m => m.t > this.time); }
+  flushMessages() {
+    const now = this.time;
+    for (const m of this.messages) if (m.t > now - 2) m.t = now - 2;
   }
 
   grid() { return this.world; }
@@ -377,8 +398,10 @@ export class Game {
     if (inStatus && x >= 290 && x < W) { setMuted(!isMuted()); sfx.blip(); return; }
     if (inStatus && x >= 262 && x < W && this.mode === 'play') { this.pressed = '?'; this.pressedT = 0.15; sfx.select(); this.say(this.hint()); return; }
 
+    if (x >= this.PX && x < this.PX + W && y >= this.MSG_Y - 2 && y < this.MSG_Y + this.msgLines * 16 + 2 && this.msgQueued()) { this.flushMessages(); sfx.blip(); return; }
     for (const b of this.buttons) {
       if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) {
+        this.flushMessages();   // acting moves the story on: show anything still waiting first
         this.pressed = b.label; this.pressedT = 0.15;
         if (b.hold) return; // hold buttons are polled each frame
         if (b.enabled === false) { sfx.error(); if (b.why) this.say(b.why); return; }
@@ -1286,11 +1309,19 @@ export class Game {
     r.dist += speed * dt;
     if (r.jungle) {
       // the ball team's canoe races you to the sea
-      r.rival += (66 + Math.min(40, r.rival / 100)) * dt;
+      r.rival += (62 + Math.min(40, r.rival / 100)) * dt;
       if (r.rival >= r.len) {
         r.hp = 0; r.lost = true; r.done = 0.001; sfx.error();
         this.say('THE BALL TEAM SHOOTS OUT INTO THE BAY AHEAD OF YOU - AND CLAIMS THE PLACE ON THE TRADING BOAT!');
         return;
+      }
+      const rv = this.river(r.rival, r.sea);
+      r.rivalX = rv.cx + Math.sin(r.rival / 140) * rv.half * 0.4;
+      // paddle into the rival canoe and you both get knocked about
+      if (!r.done && r.inv <= 0 && Math.abs(r.rival - r.dist) < 24 && Math.abs(r.x - r.rivalX) < 13) {
+        const away = r.x < r.rivalX ? -1 : 1;
+        this.hit("CLUNK! YOU CLATTER INTO THE BALL TEAM'S CANOE! THEY JEER AND SHOVE YOU AWAY.");
+        r.x += away * 16; r.vx = away * 140; r.rival = Math.max(0, r.rival - 15);
       }
     }
 
@@ -1750,7 +1781,14 @@ export class Game {
     const b = this.b;
     const y0 = this.MSG_Y;
     b.fillStyle = PAL[C.black]; b.fillRect(this.PX, y0 - 2, W, this.msgLines * 16 + 4);
-    const lines = this.messages.slice(-this.msgLines);
+    const shown = this.messages.filter(m => m.t <= this.time);
+    const lines = shown.slice(-this.msgLines);
+    if (shown.length < this.messages.length && Math.floor(this.time * 3) % 2) {
+      // more to come: a blinking arrow - tap the panel to hurry it along
+      b.fillStyle = PAL[C.yellow];
+      const ax = this.PX + W - 12, ay = y0 + this.msgLines * 16 - 8;
+      b.fillRect(ax, ay, 8, 2); b.fillRect(ax + 2, ay + 2, 4, 2); b.fillRect(ax + 3, ay + 4, 2, 2);
+    }
     lines.forEach((m, i) => {
       const newest = i === lines.length - 1;
       const age = this.time - m.t;
@@ -2466,8 +2504,7 @@ export class Game {
     if (r.jungle && !(r.lost && r.done > 1.2)) {
       const rsy = RY - (r.rival - r.dist);
       if (rsy > -30 && rsy < VIEW_H + 20) {
-        const rv = this.river(r.rival, r.sea);
-        this.drawCanoe(Math.round(rv.cx + Math.sin(r.rival / 140) * rv.half * 0.4), Math.round(VIEW_Y + rsy), true);
+        this.drawCanoe(Math.round(r.rivalX || this.river(r.rival, r.sea).cx), Math.round(VIEW_Y + rsy), true);
       }
     }
     // raft + hero

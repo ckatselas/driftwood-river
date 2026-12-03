@@ -284,17 +284,17 @@ export function actions6(g) {
         else {
           const cf = g.count('COFFEE FRUIT');
           if (cf) push({ label: 'SELL COFFEE FRUIT (+' + cf + ')', fn: () => { g.actions++; g.give('COFFEE FRUIT', -cf); g.give('CACAO BEANS', cf); sfx.select(); g.say('THE COOK TIPS YOUR BASKET INTO HER ROASTING PAN AND COUNTS OUT ' + cf + ' CACAO BEANS. YOU HAVE ' + g.count('CACAO BEANS') + '.'); g.save(); } });
-          buy('PAPAYA', 1, 'A FAT RIPE PAPAYA.'); buy('TAMALES', 2, 'STEAMING TAMALES WRAPPED IN MAIZE LEAVES.'); }
+          buy('PAPAYA', 1, 'A FAT RIPE PAPAYA.'); buy('TAMALES', 3, 'STEAMING TAMALES WRAPPED IN MAIZE LEAVES.'); }
         break;
       case '2':
         if (f.stage < 2) push({ label: 'TALK TO THE WEAVER', enabled: false, why: closed, fn: () => {} });
-        else { if (!g.count('BLANKET')) buy('BLANKET', 3, 'A THICK WOVEN BLANKET IN RED AND YELLOW STRIPES.');
-          if (!g.count('HEADDRESS') && !f.captainPaid) buy('HEADDRESS', 6, 'A SPLENDID HEADDRESS OF GREEN QUETZAL FEATHERS - A GIFT FIT FOR A CHAMPION.'); }
+        else { if (!g.count('BLANKET')) buy('BLANKET', 4, 'A THICK WOVEN BLANKET IN RED AND YELLOW STRIPES.');
+          if (!g.count('HEADDRESS') && !f.captainPaid) buy('HEADDRESS', 10, 'A SPLENDID HEADDRESS OF GREEN QUETZAL FEATHERS - A GIFT FIT FOR A CHAMPION.'); }
         break;
       case '3':
         if (f.stage < 2) push({ label: 'TALK TO THE POTTER', enabled: false, why: closed, fn: () => {} });
-        else { if (!g.count('CLAY JAR') && !g.count('FULL JAR')) buy('CLAY JAR', 1, 'A SMALL CLAY JAR WITH A STOPPER. FILL IT AT THE STREAM.');
-          if (!g.count('ROPE')) buy('ROPE', 2, 'A COIL OF STRONG AGAVE-FIBRE ROPE.'); }
+        else { if (!g.count('CLAY JAR') && !g.count('FULL JAR')) buy('CLAY JAR', 2, 'A SMALL CLAY JAR WITH A STOPPER. FILL IT AT THE STREAM.');
+          if (!g.count('ROPE')) buy('ROPE', 3, 'A COIL OF STRONG AGAVE-FIBRE ROPE.'); }
         break;
       case 'E':
         push({ label: 'TALK TO THE ELDERS', fn: () => { g.actions++; g.say(elders(g)); } });
