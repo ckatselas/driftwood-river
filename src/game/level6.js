@@ -12,6 +12,7 @@ import { sfx } from './audio.js';
 //  y  terrace field   w  terrace wall    x  broken wall
 //  W  water wheel     m  grindstone      K  cacao tree     f  papaya tree
 //  b  fallen branch   r  loose stone     H  hut wall       z  sleeping mat
+//  Y  coffee bush     u  pickers' basket
 //  p  plaza           V  cistern         1 2 3  market stalls
 //  E  the elders      P  ball captain    Q  court wall     R  stone ring
 //  B  ball court      ^  pyramid         O  calendar stone L  landing   U  canoe
@@ -33,11 +34,11 @@ export const MAP6 = [
   '#~HzH..ppppppppp...^^^^^##',
   '#~H.H..ppppppppE.O.^^^^^##',
   '#~.....ppppVpppp...^^^^^##',
-  '#~#..,.ppppppppp...^^^^^##',
+  '#~#u.,.ppppppppp...^^^^^##',
   '#~..,..ppppppppp........##',
-  '#~.....pppppppppQQQQRQQQQ#',
+  '#~Y.Y..pppppppppQQQQRQQQQ#',
   '#~.#..f.........PBBBBBBBQ#',
-  '#~...#..........QQQQQQQQQ#',
+  '#~.Y.#..........QQQQQQQQQ#',
   '#~:::::::::::::::::::::::#',
   '~~~~~~~~~~~L~~~~~~~~~~~~~~',
   '~~~~~~~~~~~~~~~~~~~~~~~~~~',
@@ -57,6 +58,7 @@ export const L6 = {
   ANSWER: [0, 1, 3],          // sun, moon, jaguar
   START_RINGS: [2, 3, 1],
   BRANCHES: [[6, 2], [3, 8]],
+  COFFEE: [[2, 19], [4, 19], [3, 21]], COFFEE_MAX: 3, COFFEE_REGROW: 20, BASKET_MAX: 12,
   STONES: [[3, 3], [6, 4], [4, 7], [7, 9], [3, 10]],
 };
 
@@ -64,7 +66,7 @@ export const L6_NAMES = {
   '#': 'THICK JUNGLE', '.': 'GRASS', ',': 'GRASS', ':': 'A DUSTY PATH', '~': 'THE STREAM - COOL AND CLEAR',
   c: 'AN IRRIGATION CANAL', G: 'A WOODEN SLUICE GATE', k: 'A ROCKFALL BLOCKING THE CANAL', '=': 'A PLANK FOOTBRIDGE',
   y: 'A TERRACE OF MAIZE', w: 'A STONE TERRACE WALL', x: 'A BURST TERRACE WALL', W: 'THE VILLAGE WATER WHEEL', m: 'THE GRINDSTONE',
-  K: 'A CACAO TREE', f: 'A PAPAYA TREE', b: 'A FALLEN BRANCH', r: 'A LOOSE STONE', H: 'A THATCHED HUT', z: 'A SLEEPING MAT IN THE GUEST HUT',
+  K: 'A CACAO TREE', Y: 'A COFFEE BUSH', u: "THE COFFEE PICKERS' BASKET", f: 'A PAPAYA TREE', b: 'A FALLEN BRANCH', r: 'A LOOSE STONE', H: 'A THATCHED HUT', z: 'A SLEEPING MAT IN THE GUEST HUT',
   p: 'THE MARKET PLAZA', V: 'THE VILLAGE CISTERN', 1: 'THE FOOD STALL', 2: "THE WEAVER'S STALL", 3: "THE POTTER'S STALL",
   E: 'THE VILLAGE ELDERS', P: 'THE BALL-GAME CAPTAIN', Q: 'THE BALL COURT WALL', R: 'A STONE RING HIGH ON THE COURT WALL', B: 'THE BALL COURT',
   '^': 'THE GREAT PYRAMID', O: 'THE GREAT CALENDAR STONE', L: 'THE RIVER LANDING', U: 'A DUGOUT CANOE',
@@ -78,12 +80,12 @@ export function setup6(g) {
     stage: 1, clock: 0.12, intake: false, canalClear: false,
     gates: [0, 0, 0, 0], soak: [0, 0, 0, 0], soaked: [false, false, false, false], broken: [false, false, true, false], over: [0, 0, 0, 0],
     millFixed: false, marketDay: 0, picked: [], fruit: [], taken: [], captainPaid: false, blade: false,
-    rings: L6.START_RINGS.slice(), festival: false, fireworks: 0, canoeFree: false, heatWarned: 0, duskWarned: 0, drainWarned: false,
+    rings: L6.START_RINGS.slice(), coffee: [3, 3, 3], coffeeT: 0, festival: false, fireworks: 0, canoeFree: false, heatWarned: 0, duskWarned: 0, drainWarned: false,
   };
   g.wet = new Set(); g.wheel = false;
 }
 
-const priceUp = (g) => (g.flags.marketDay ? Math.min(3, Math.max(0, g.day - g.flags.marketDay)) : 0);
+const priceUp = (g) => (g.flags.marketDay ? Math.min(2, Math.max(0, Math.floor((g.day - g.flags.marketDay) / 2))) : 0);
 export function price(g, base) { return base + priceUp(g); }
 const timeName = (c) => (c < 0.3 ? 'MORNING' : c < 0.45 ? 'LATE MORNING' : c < 0.55 ? 'NOON' : c < 0.8 ? 'AFTERNOON' : c < 0.9 ? 'EVENING' : 'DUSK');
 export const isNoon = (g) => g.flags.clock >= 0.45 && g.flags.clock < 0.55;
@@ -123,6 +125,11 @@ export function update6(g, dt) {
     if (f.heatWarned !== g.day) { f.heatWarned = g.day; g.say('THE MIDDAY SUN BEATS DOWN. YOU ARE PARCHED - DRINK OFTEN!'); }
   }
   if (f.fireworks > 0) f.fireworks -= dt;
+  if (!f.coffee) { f.coffee = [3, 3, 3]; f.coffeeT = 0; }
+  if (f.coffee.some(n => n < L6.COFFEE_MAX)) {
+    f.coffeeT += dt;
+    if (f.coffeeT >= L6.COFFEE_REGROW) { f.coffeeT = 0; f.coffee = f.coffee.map(n => Math.min(L6.COFFEE_MAX, n + 1)); }
+  } else f.coffeeT = 0;
   const fl = flow(g);
   g.wet = fl.wet; g.wheel = fl.wheel;
   for (let i = 0; i < 4; i++) if (i !== fl.target) f.over[i] = 0;
@@ -163,7 +170,7 @@ function checkStage1(g) {
 export function onRest6(g) {
   const f = g.flags;
   f.clock = 0.05;
-  f.picked = []; f.fruit = [];
+  f.picked = []; f.fruit = []; f.coffee = [3, 3, 3]; f.coffeeT = 0;
   for (const [x, y] of f.taken) if (g.world[y][x] === '.') g.world[y][x] = L6.BRANCHES.some(([bx, by]) => bx === x && by === y) ? 'b' : 'r';
   f.taken = [];
   if (!g.count('BLANKET')) {
@@ -194,7 +201,7 @@ export function actions6(g) {
   const beans = g.count('CACAO BEANS');
   const buy = (item, base, msg) => {
     const n = price(g, base);
-    push({ label: 'BUY ' + item + ' (' + n + ' BEANS)', enabled: beans >= n, why: 'YOU NEED ' + n + ' CACAO BEANS. YOU HAVE ' + beans + '.',
+    push({ label: 'BUY ' + item + ' (' + n + (n === 1 ? ' BEAN)' : ' BEANS)'), enabled: beans >= n, why: 'YOU NEED ' + n + ' CACAO BEANS. YOU HAVE ' + beans + '.',
       fn: () => { g.actions++; g.give('CACAO BEANS', -n); g.give(item); sfx.pickup(); g.say(msg); g.save(); } });
   };
   const closed = 'THE TRADER WAVES YOU AWAY. NO TRADING WITH STRANGERS WHILE THE CROPS ARE DYING.';
@@ -243,6 +250,20 @@ export function actions6(g) {
         if (!f.picked.some(([a, b]) => a === x && b === y)) push(after(2, { label: 'PICK CACAO PODS (+1)', fn: work(3, () => { f.picked.push([x, y]); g.give('CACAO BEANS'); sfx.pickup(); g.say('YOU SPLIT THE POD AND SAVE THE BEANS. YOU HAVE ' + g.count('CACAO BEANS') + '. MORE WILL RIPEN BY TOMORROW.'); }) },
           'THESE ARE THE VILLAGE CACAO TREES. YOU HAVE NOT EARNED THE RIGHT TO PICK THEM YET.'));
         break;
+      case 'u':
+        if (!g.count('BASKET')) push(after(2, { label: 'TAKE THE COFFEE BASKET', fn: work(1, () => { g.world[y][x] = '.'; g.give('BASKET'); sfx.pickup(); g.say("THE PICKERS LEND YOU A WOVEN BASKET. FILL IT WITH RED COFFEE FRUIT AND SELL IT AT THE FOOD STALL - A BEAN EACH."); }) },
+          "THE COFFEE PICKERS' BASKET. THEY WON'T LEND IT TO A STRANGER WHILE THE CROPS ARE DYING."));
+        break;
+      case 'Y': {
+        const ci = L6.COFFEE.findIndex(([a, c]) => a === x && c === y), ripe = (f.coffee || [3, 3, 3])[ci] || 0;
+        const room = L6.BASKET_MAX - g.count('COFFEE FRUIT'), n = Math.min(ripe, room);
+        push(after(2, { label: ripe ? 'PICK COFFEE FRUIT (' + ripe + ')' : 'NO RIPE COFFEE YET', enabled: g.count('BASKET') > 0 && n > 0,
+          why: !g.count('BASKET') ? "YOU NEED THE PICKERS' BASKET - IT SITS BY THE COFFEE BUSHES." : !ripe ? 'ALL PICKED. MORE FRUIT RIPENS EVERY FEW MOMENTS.' : 'YOUR BASKET IS FULL. SELL THE FRUIT AT THE FOOD STALL.',
+          fn: work(1, () => { f.coffee[ci] -= n; g.give('COFFEE FRUIT', n); sfx.pickup();
+            g.say('YOU PICK ' + n + ' RED COFFEE FRUIT INTO YOUR BASKET (' + g.count('COFFEE FRUIT') + '/' + L6.BASKET_MAX + ').'); }) },
+          'THESE ARE THE VILLAGE COFFEE BUSHES. HELP THE CROPS FIRST.'));
+        break;
+      }
       case 'f':
         if (!f.fruit.some(([a, b]) => a === x && b === y)) push({ label: 'PICK A PAPAYA', fn: work(1, () => { f.fruit.push([x, y]); g.give('PAPAYA'); sfx.pickup(); g.say('A RIPE ORANGE PAPAYA. ANOTHER WILL RIPEN TOMORROW.'); }) });
         break;
@@ -260,17 +281,20 @@ export function actions6(g) {
         break;
       case '1':
         if (f.stage < 2) push({ label: 'TALK TO THE COOK', enabled: false, why: closed, fn: () => {} });
-        else { buy('PAPAYA', 1, 'A FAT RIPE PAPAYA.'); buy('TAMALES', 3, 'STEAMING TAMALES WRAPPED IN MAIZE LEAVES.'); }
+        else {
+          const cf = g.count('COFFEE FRUIT');
+          if (cf) push({ label: 'SELL COFFEE FRUIT (+' + cf + ')', fn: () => { g.actions++; g.give('COFFEE FRUIT', -cf); g.give('CACAO BEANS', cf); sfx.select(); g.say('THE COOK TIPS YOUR BASKET INTO HER ROASTING PAN AND COUNTS OUT ' + cf + ' CACAO BEANS. YOU HAVE ' + g.count('CACAO BEANS') + '.'); g.save(); } });
+          buy('PAPAYA', 1, 'A FAT RIPE PAPAYA.'); buy('TAMALES', 2, 'STEAMING TAMALES WRAPPED IN MAIZE LEAVES.'); }
         break;
       case '2':
         if (f.stage < 2) push({ label: 'TALK TO THE WEAVER', enabled: false, why: closed, fn: () => {} });
-        else { if (!g.count('BLANKET')) buy('BLANKET', 4, 'A THICK WOVEN BLANKET IN RED AND YELLOW STRIPES.');
-          if (!g.count('HEADDRESS') && !f.captainPaid) buy('HEADDRESS', 10, 'A SPLENDID HEADDRESS OF GREEN QUETZAL FEATHERS - A GIFT FIT FOR A CHAMPION.'); }
+        else { if (!g.count('BLANKET')) buy('BLANKET', 3, 'A THICK WOVEN BLANKET IN RED AND YELLOW STRIPES.');
+          if (!g.count('HEADDRESS') && !f.captainPaid) buy('HEADDRESS', 6, 'A SPLENDID HEADDRESS OF GREEN QUETZAL FEATHERS - A GIFT FIT FOR A CHAMPION.'); }
         break;
       case '3':
         if (f.stage < 2) push({ label: 'TALK TO THE POTTER', enabled: false, why: closed, fn: () => {} });
-        else { if (!g.count('CLAY JAR') && !g.count('FULL JAR')) buy('CLAY JAR', 2, 'A SMALL CLAY JAR WITH A STOPPER. FILL IT AT THE STREAM.');
-          if (!g.count('ROPE')) buy('ROPE', 3, 'A COIL OF STRONG AGAVE-FIBRE ROPE.'); }
+        else { if (!g.count('CLAY JAR') && !g.count('FULL JAR')) buy('CLAY JAR', 1, 'A SMALL CLAY JAR WITH A STOPPER. FILL IT AT THE STREAM.');
+          if (!g.count('ROPE')) buy('ROPE', 2, 'A COIL OF STRONG AGAVE-FIBRE ROPE.'); }
         break;
       case 'E':
         push({ label: 'TALK TO THE ELDERS', fn: () => { g.actions++; g.say(elders(g)); } });
@@ -322,7 +346,7 @@ export function actions6(g) {
 function elders(g) {
   const f = g.flags;
   if (f.stage === 1) return '"A SPIRIT FROM THE MOUNTAIN? THEN SHOW US YOUR POWER. OUR CANALS ARE BLOCKED AND THE TERRACES ARE DYING. BRING THE WATER BACK TO ALL FOUR."';
-  if (f.stage === 2) return '"THE MAIZE LIVES! YOU ARE WELCOME TO TRADE. EARN CACAO AT THE MILL, THE CISTERN AND THE CACAO TREES. THE CAPTAIN WILL WANT A GIFT BEFORE HE PLAYS YOU."';
+  if (f.stage === 2) return '"THE MAIZE LIVES! YOU ARE WELCOME TO TRADE. EARN CACAO AT THE MILL, THE CISTERN, THE CACAO TREES AND THE COFFEE BUSHES. THE CAPTAIN WILL WANT A GIFT BEFORE HE PLAYS YOU."';
   if (f.stage === 3) return '"BEAT OUR CAPTAIN ON THE BALL COURT AND THE WHOLE VILLAGE WILL RESPECT YOU."';
   if (!f.festival) return '"THE EARTHQUAKE KNOCKED OUR CALENDAR CROOKED. SET ITS RINGS - OUTER, MIDDLE, INNER - TO THE SUN, THE MOON AND THE JAGUAR. AT NOON THE PYRAMID\'S SHADOW WILL TELL US IF THE DAY HAS COME."';
   return '"THE FESTIVAL HAS BEGUN! TAKE OUR CANOE TO THE COAST, FRIEND. A TRADING BOAT WAITS THERE - BUT THE BALL TEAM MEANS TO RACE YOU!"';
@@ -363,7 +387,7 @@ export function hint6(g) {
     if (n('HEADDRESS')) return 'OFFER THE HEADDRESS TO THE BALL-GAME CAPTAIN.';
     if (!f.millFixed) return 'EARN CACAO BEANS. THE MILL NEEDS A NEW WOODEN PEG - CARVE ONE FROM A BRANCH. THE CACAO TREES AND THE CISTERN PAY TOO.';
     if (!g.wheel) return 'SET ALL FOUR GATES TO SEND WATER DOWN THE CANAL - THE WHEEL MUST TURN FOR THE MILL TO WORK.';
-    return 'EARN 10 CACAO BEANS (MILL, CACAO TREES, WATER FOR THE CISTERN) AND BUY THE QUETZAL HEADDRESS FROM THE WEAVER. PRICES RISE EACH DAY!';
+    return 'EARN CACAO BEANS AND BUY THE QUETZAL HEADDRESS FROM THE WEAVER. COFFEE BY THE GUEST HUT IS EASY WORK: PICK IT INTO THE BASKET AND SELL IT AT THE FOOD STALL.';
   }
   if (f.stage === 3) return 'PLAY THE BALL GAME. TAP HIT JUST AS THE BALL REACHES YOUR HIP - THE MARKER IN THE GREEN ZONE SENDS IT THROUGH THE RING.';
   if (!f.festival) {
@@ -602,6 +626,17 @@ export function drawTile6(g, t, wx, wy, x, y, wf) {
       if (!fl.picked.some(([a, c]) => a === wx && c === wy)) { f(C.orange, 4, 6, 3, 4); f(C.yellow, 10, 4, 3, 4); f(C.orange, 8, 9, 3, 3); }
       break;
     }
+    case 'Y': {
+      G('grass');
+      f(C.brown, 1, 12, 14, 4); f(C.orange, 3, 13, 10, 1);
+      f(C.black, 3, 1, 10, 1); f(C.black, 1, 3, 1, 9); f(C.black, 14, 3, 1, 9); f(C.black, 2, 2, 1, 1); f(C.black, 13, 2, 1, 1); f(C.black, 2, 12, 12, 1);
+      f(C.green, 2, 2, 12, 10); f(C.lgreen, 3, 3, 4, 2); f(C.lgreen, 9, 5, 4, 2); f(C.lgreen, 4, 8, 3, 2); f(C.brown, 7, 12, 2, 3);
+      const ci = L6.COFFEE.findIndex(([a, c]) => a === wx && c === wy), ripe = fl.coffee ? fl.coffee[ci] : 3;
+      const spots = [[4, 5], [10, 3], [8, 8]];
+      for (let k = 0; k < ripe; k++) { f(C.red, spots[k][0], spots[k][1], 3, 3); f(C.lred, spots[k][0], spots[k][1], 1, 1); f(C.red, spots[k][0] + 3, spots[k][1] + 1, 2, 2); }
+      break;
+    }
+    case 'u': G('sand'); S('basket'); break;
     case 'f': {
       G('grass'); S('palm');
       if (!fl.fruit.some(([a, c]) => a === wx && c === wy)) { f(C.orange, 6, 5, 3, 3); f(C.yellow, 9, 6, 2, 3); }
