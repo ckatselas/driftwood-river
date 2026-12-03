@@ -37,7 +37,7 @@ export const MAP6 = [
   '#~#u.,.ppppppppp...^^^^^##',
   '#~..,..ppppppppp........##',
   '#~Y.Y..pppppppppQQQQRQQQQ#',
-  '#~.#..f.........PBBBBBBBQ#',
+  '#~....f.........PBBBBBBBQ#',
   '#~.Y.#..........QQQQQQQQQ#',
   '#~:::::::::::::::::::::::#',
   '~~~~~~~~~~~L~~~~~~~~~~~~~~',
